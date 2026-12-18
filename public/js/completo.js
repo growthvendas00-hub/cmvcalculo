@@ -116,7 +116,7 @@ const CustoCompleto = {
   // A troca de ficha reutiliza o mesmo conjunto de contas, inclusive valores ainda em edição.
   changeProduct(field){
     const form=field.form, box=form.querySelector('#full-fields'),on=form.querySelector('#full-mode').checked;
-    const keep=['taxa','imposto','extras','margem','meta','unidades'].map(k=>[k,form.elements[k].value]);
+    const keep=['taxa','imposto','extras','margem','meta','unidades','fixos'].map(k=>[k,form.elements[k].value]);
     Studio.product=field.value;
     Operacao.render();
     const next=document.querySelector('#sim');
