@@ -45,7 +45,7 @@ router.get('/ingredientes', (req, res) => {
 // Cria ingrediente SEM preço (pendente) — usado pela lista padrão e cadastro rápido
 router.post('/ingredientes/pendente', (req, res) => {
   const { nome, unidade_base } = req.body;
-  if (!nome || !unidade_base) {
+  if (!String(nome||'').trim() || !['g','ml','un'].includes(unidade_base)) {
     return res.status(400).json({ erro: 'Informe nome e unidade base (g, ml ou un).' });
   }
   if (storage.buscarIngredientePorNome(nome)) {
@@ -55,11 +55,17 @@ router.post('/ingredientes/pendente', (req, res) => {
     id: uuidv4(),
     nome: nome.trim(),
     unidade_base,
+    categoria: String(req.body.categoria||'').trim().slice(0,60),
     custo_base: 0,
     unidade_compra: null,
     historico: [],
     ultima_atualizacao: new Date().toISOString(),
   };
+  if(req.body.pacote||req.body.conteudo){
+    const nome=String(req.body.pacote||'').trim(),conteudo=Number(String(req.body.conteudo||'').replace(',','.'));
+    if(!nome||!Number.isFinite(conteudo)||conteudo<=0)return res.status(400).json({erro:'Informe nome e conteúdo positivo do pacote.'});
+    ingrediente.embalagem={nome:nome.slice(0,60),conteudo,unidade:unidade_base};
+  }
   storage.salvarIngrediente(ingrediente);
   res.status(201).json({ ingrediente, mensagem: 'Ingrediente criado (sem preço). Registre uma compra para definir o custo.' });
 });
@@ -170,6 +176,7 @@ router.post('/ingredientes', (req, res) => {
     precoAlterado = true;
   }
 
+  if(req.body.categoria!==undefined) ingrediente.categoria=String(req.body.categoria).trim().slice(0,60);
   if(req.body.lancar_estoque !== false) {
     const quantity = units.converterParaBase(mov.quantidade,mov.unidade,ingrediente.unidade_base,ingrediente.embalagem);
     const before = Number(existente?.estoque_atual||0);
@@ -225,6 +232,7 @@ router.put('/ingredientes/:id', (req, res) => {
     }
     ing.nome = nome.trim();
   }
+  if(req.body.categoria!==undefined) ing.categoria=String(req.body.categoria).trim().slice(0,60);
   let baseMudou = false;
   let estoqueAntes = Number(ing.estoque_atual) || 0;
   if (unidade_base && units.existeUnidade(unidade_base)) {
@@ -263,6 +271,8 @@ router.put('/ingredientes/:id', (req, res) => {
 });
 
 router.delete('/ingredientes/:id', (req, res) => {
+  const ingAtual=storage.buscarIngredientePorId(req.params.id);
+  if(ingAtual && (Number(ingAtual.estoque_atual)>0 || storage.lerOperacao().modelos?.some(m=>m.linhas.some(l=>l.ingrediente_id===ingAtual.id)) || storage.lerOperacao().turnos?.some(t=>t.status==='aberto')))return res.status(409).json({erro:'Preserve o item enquanto houver saldo, modelo vinculado ou turno aberto.'});
   const emUso = storage.listarFichas()
     .filter(f => f.ingredientes.some(i => i.ingrediente_id === req.params.id))
     .map(f => f.nome);
@@ -524,7 +534,7 @@ router.post('/preparos/:id/producao', (req, res) => {
 // MÓDULO 2 — FICHAS TÉCNICAS
 // ═══════════════════════════════════════════════════════════════
 
-router.get('/fichas', (req, res) => res.json(storage.listarFichas()));
+router.get('/fichas', (req, res) => res.json(storage.listarFichas().map(f=>f.status==='confirmado'?{...f,cmv_cache:cmvCore.calcularCMV(f)}:f)));
 
 router.get('/fichas/:id', (req, res) => {
   const ficha = storage.buscarFichaPorId(req.params.id);
@@ -620,7 +630,7 @@ router.get('/relatorio', (req, res) => {
   const fichas = storage.listarFichas().filter(f => f.status === 'confirmado');
   const relatorio = fichas.map(f => ({
     id: f.id, nome: f.nome, tipo: f.tipo, preco_venda: f.preco_venda,
-    cmv: f.cmv_cache, ultima_atualizacao: f.ultima_atualizacao,
+    cmv: cmvCore.calcularCMV(f), ultima_atualizacao: f.ultima_atualizacao,
   }));
   const cmvs = relatorio.filter(r => r.cmv?.valido).map(r => r.cmv.cmv_percentual);
   const cmv_medio = cmvs.length ? cmvCore.arredondar(cmvs.reduce((a, b) => a + b, 0) / cmvs.length, 2) : null;

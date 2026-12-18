@@ -31,7 +31,7 @@ await page.getByRole('button',{name:'Imprimir / PDF'}).click();await page.emulat
 await page.setViewportSize({width:390,height:844});await page.screenshot({path:path.join(out,'studio-transcricao-mobile.png'),fullPage:true});
 const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);assert.equal(overflow,false);
 await page.getByRole('button',{name:'Salvar e publicar'}).click();await page.getByRole('button',{name:'Retificar folha'}).waitFor();
-await page.locator('[data-screen=financeiro]').click();await page.getByRole('heading',{name:'Vendas por canal'}).waitFor();
+await page.locator('#menu-toggle').click();await page.locator('[data-screen=financeiro]').click();await page.getByRole('heading',{name:'Vendas por canal'}).waitFor();
 await page.screenshot({path:path.join(out,'studio-financeiro-mobile.png'),fullPage:false});
 await page.setViewportSize({width:1024,height:768});
 const anota=page.locator('form[data-channel="Anota Aí"]');
@@ -69,7 +69,7 @@ await page.waitForFunction(()=>Operacao.state.historico.length===1);
 assert.equal(await page.evaluate(()=>Operacao.state.historico[0].resultado.bruto),10000);
 assert.equal(await page.evaluate(()=>Operacao.state.historico[0].resultado.drawer),20000);
 await page.screenshot({path:path.join(out,'studio-resultados-tablet.png'),fullPage:true});
-await page.locator('#op-legacy-menu').selectOption('ingredientes');
+await page.locator('.tab[data-tab=ingredientes]').click();
 await page.getByRole('heading',{name:'Matriz de Ingredientes'}).waitFor();
 assert.equal(errors.length,0,errors.join('\n'));console.log('Browser: setup, turno, modelo, impressão, transcrição zero, publicação, três canais, conferência, fechamento provisório, relatório e legado; sem erros de página e sem overflow móvel.');
 }finally{if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));fs.rmSync(dir,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exitCode=1});

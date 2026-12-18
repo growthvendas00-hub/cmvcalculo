@@ -34,3 +34,16 @@ npm test
 O teste usa pasta temporária, servidor efêmero e dados fictícios. Opcionalmente, com Playwright instalado/disponível, execute npm run test:browser. STUDIO_PLAYWRIGHT indica o caminho do módulo, STUDIO_CHROME o executável e STUDIO_SCREENSHOTS o destino das capturas.
 
 A implantação em ambiente real, a recuperação do KV, a política financeira e o piloto de cozinha dependem de validação dos responsáveis. Consulte [progresso](docs/evolution/14-PROGRESSO.md) e [regras de negócio](docs/evolution/06-REGRAS-DE-NEGOCIO.md).
+## StudioBurguer · Estoque e CMV
+
+1. Em **Ingredientes**, cadastre preços e unidades. Para usar a lista padrão, marque apenas itens reais. Em **Estoque**, informe saldos e mínimos. A entrada inicial não representa pagamento.
+2. Monte as **Fichas técnicas**. Informe quantidades em g, ml ou unidades. O fator de correção multiplica a quantidade líquida para obter a bruta. Use a opção de preparo para receitas com rendimento próprio. Se uma embalagem já está na lista de ingredientes, deixe seu custo adicional zerado.
+3. Em **Calculadora CMV**, escolha uma ficha ou simule livremente. A base percentual é o preço menos desconto. A meta de contribuição considera taxas, tributos e extras. O rateio entra depois da contribuição. As metas iniciais são exemplos. A projeção não substitui a apuração financeira.
+4. Abra o turno. Em **Estoque**, conte e publique a abertura antes de qualquer movimento, inclusive para itens zerados. A contagem inicial fora de turno não substitui a abertura do turno. Se já usa modelos de abertura e fechamento, evite duplicar as mesmas linhas. Gere outra folha para o próximo grupo se houver mais de 150 itens.
+5. Em **Recebimentos**, registre a nota por item. Para um novo insumo, cadastre a categoria e a equivalência do pacote, por exemplo um fardo de 50 un. Conte a abertura antes do primeiro recebimento. Registre perdas em uma única origem. Produção transforma matéria-prima em preparo.
+6. Lance totais dos canais manualmente no Financeiro. Em **Real × teórico**, registre unidades vendidas por produto para comparar o consumo. Salvar refaz a referência nas condições atuais das fichas e guarda a versão anterior. O mix não altera receita nem estoque. O teórico de insumos exclui o campo de embalagem adicional. O medido inclui itens efetivamente controlados no estoque. Registre embalagens sem estoque como despesa variável pelo uso, uma única vez.
+7. Publique a contagem final depois das movimentações e confira o estoque em **Fechamento**. Investigue diferenças de consumo por preço, rendimento, perda ou composição do mix. O resultado sem cobertura completa é parcial. Use o botão Atualizar para ler lançamentos feitos em outro aparelho.
+
+### Verificação local
+
+Use `npm test` e `npm run test:browser`. Os testes abrem bancos descartáveis. Para navegador, disponibilize Playwright no ambiente de testes (ou indique `STUDIO_PLAYWRIGHT`) e Chrome via `STUDIO_CHROME`. A suíte verifica o fluxo de fechamento, estoque e CMV, ações principais, presença dos manipuladores, opções dos seletores e obstrução dos botões. Não faz envios externos.

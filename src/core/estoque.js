@@ -303,6 +303,8 @@ function panorama() {
 const OFFSET_SP = '-03:00';
 
 function consumoDoDia(dataYMD) {
+  const anulados = new Set((storage.lerOperacao().folhas||[]).flatMap(f=>
+    (f.publicacoes||[]).filter(p=>p.retificacao).flatMap(p=>p.movimentos)));
   const inicio = new Date(`${dataYMD}T00:00:00.000${OFFSET_SP}`).getTime();
   const fim = inicio + 24 * 60 * 60 * 1000;
 
@@ -314,7 +316,7 @@ function consumoDoDia(dataYMD) {
     if (!(t >= inicio && t < fim)) continue;
 
     let qtdSaiu = 0; // na unidade base, positivo = saiu
-    if (m.natureza === 'transformacao' || m.natureza === 'inventario_abertura') continue;
+    if (anulados.has(m.id)||['transformacao','inventario_abertura','devolucao','retificacao'].includes(m.natureza)) continue;
     if (m.tipo === 'saida') qtdSaiu = Number(m.quantidade_base) || 0;
     else if (m.tipo === 'contagem' && Number(m.quantidade_base) < 0) qtdSaiu = -Number(m.quantidade_base);
     else continue;

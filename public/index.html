@@ -6,13 +6,14 @@
   <title>StudioBurguer · Gestão</title>
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/operacao.css" />
+  <link rel="stylesheet" href="css/studio.css" />
 </head>
 <body>
 
 <!-- ══════════════════════ GATE DE LOGIN ══════════════════════ -->
 <div id="gate" class="gate">
   <div class="gate-box">
-    <div class="gate-logo"><span class="logo-icon">🍔</span><h1>StudioBurguer</h1></div>
+    <div class="gate-logo"><span class="mark"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10C2 0 22 0 22 10ZM2 14l4-1 4 2 4-2 4 2 4-1M3 18h18q0 3-4 3H7q-4 0-4-3"/></svg></span><h1>StudioBurguer</h1></div>
 
     <div id="gate-carregando" class="gate-msg">Carregando…</div>
 
@@ -36,46 +37,43 @@
 </div>
 
 <header>
-  <div class="logo">
-    <span class="logo-icon">🍔</span>
-    <div>
-      <h1>StudioBurguer</h1>
-      <p>Gestão operacional</p>
-    </div>
-  </div>
+  <button id="menu-toggle" aria-label="Abrir menu" aria-controls="menu" aria-expanded="false"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+  <strong id="section-name">Hoje</strong>
   <div class="header-acoes">
+    <div id="status-servidor" class="status-servidor">Conectando…</div>
+    <button id="refresh" class="btn-header" aria-label="Atualizar dados" title="Atualizar dados"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6v5h5M3 11a9 9 0 1 1 2 7"/></svg></button>
     <span id="op-user" class="op-user"></span>
-    <div id="status-servidor" class="status-servidor">● Conectando…</div>
-    <button id="btn-senha" class="btn-header hidden" onclick="Auth.abrirTrocaSenha()" title="Trocar senha">🔑</button>
+    <button id="btn-senha" class="btn-header hidden" onclick="Auth.abrirTrocaSenha()" aria-label="Trocar senha" title="Trocar senha"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 11h14v10H5Zm3 0V7a4 4 0 0 1 8 0v4m-4 4v2"/></svg></button>
     <button id="btn-logout" class="btn-header hidden" onclick="Auth.logout()">Sair</button>
   </div>
 </header>
-
-<nav class="tabs" aria-label="Navegação principal">
-  <button class="tab active" data-tab="operacao" data-screen="hoje">Hoje</button>
-  <button class="tab" data-tab="operacao" data-screen="folhas">Folhas operacionais</button>
-  <button class="tab" data-tab="operacao" data-screen="receber" data-fechador>Recebimentos</button>
-  <button class="tab" data-tab="operacao" data-screen="financeiro" data-fechador>Financeiro</button>
-  <button class="tab" data-tab="operacao" data-screen="fechar" data-fechador>Fechamento</button>
-  <button class="tab" data-tab="operacao" data-screen="relatorios" data-fechador>Resultados</button>
-  <button class="tab" data-tab="operacao" data-screen="usuarios" data-gestor>Equipe</button>
-  <label data-gestor class="legacy-nav"><span class="sr-only">Cadastros e gestão</span><select id="op-legacy-menu"><option value="">Cadastros e gestão</option><option value="ingredientes">Ingredientes e preparos</option><option value="estoque">Estoque</option><option value="historico">Histórico de estoque</option><option value="fichas">Fichas técnicas</option><option value="relatorio">CMV por produto</option><option value="compras">Histórico de compras</option><option value="caixa">Caixa legado</option><option value="custos">Custos fixos</option><option value="auditoria">Auditoria e backup</option></select></label>
-  <div class="legacy-tab-buttons" hidden>
-
-  <button data-gestor class="tab" data-tab="ingredientes">Ingredientes</button>
-  <button data-gestor class="tab" data-tab="estoque">Estoque</button>
-  <button data-gestor class="tab" data-tab="historico">Histórico</button>
-  <button data-gestor class="tab" data-tab="fichas">Fichas técnicas</button>
-  <button data-gestor class="tab" data-tab="relatorio">CMV por produto</button>
-  <button data-gestor class="tab" data-tab="compras">Compras (histórico)</button>
-  <button data-gestor class="tab" data-tab="caixa">Caixa legado</button>
-  <button data-gestor class="tab" data-tab="custos">Custos fixos</button>
-  <!-- Aba interna do dono/desenvolvedor: NÃO aparece para os usuários.
-       É revelada só pelo atalho Ctrl+Shift+A ou pela URL .../#auditoria -->
-  <button data-gestor class="tab tab-oculta" id="tab-btn-auditoria" data-tab="auditoria" hidden>🔍 Auditoria</button>
-</div>
+<button id="veil" aria-label="Fechar menu" hidden></button>
+<nav class="tabs" id="menu" aria-label="Navegação principal">
+  <div class="brand"><span class="mark"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10C2 0 22 0 22 10ZM2 14l4-1 4 2 4-2 4 2 4-1M3 18h18q0 3-4 3H7q-4 0-4-3"/></svg></span>StudioBurguer<button aria-label="Recolher menu" id="menu-close">×</button></div>
+  <div class="nav-title" >Operação</div>
+  <button class="tab active"  data-tab="operacao" data-screen="hoje" ><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10 12 3l9 7v10H3ZM9 20v-7h6v7"/></svg><span>Hoje</span></button>
+  <button class="tab"  data-tab="operacao" data-screen="folhas" ><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4H4v17h16V4h-4M8 3h8v4H8Zm0 9h8m-8 4h6"/></svg><span>Folhas da cozinha</span></button>
+  <button class="tab"  data-tab="operacao" data-screen="receber" data-fechador><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5v15h16V5M12 2v12m-4-4 4 4 4-4"/></svg><span>Recebimentos</span></button>
+  <button class="tab"  data-tab="operacao" data-screen="financeiro" data-fechador><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8H3V6l14-3v5M3 8v12h18V8m0 4h-6v4h6"/></svg><span>Financeiro</span></button>
+  <button class="tab"  data-tab="operacao" data-screen="fechar" data-fechador><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 9 0 1 1-5-7M8 11l4 4 9-10"/></svg><span>Fechamento</span></button>
+  <div class="nav-title" data-gestor>Estoque e cardápio</div>
+  <button class="tab"  data-tab="estoque"  data-gestor><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 7 9-5 9 5v10l-9 5-9-5Zm0 0 9 5 9-5m-9 5v10M7 5l9 5"/></svg><span>Estoque</span></button>
+  <button class="tab"  data-tab="ingredientes"  data-gestor><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21C1 20 1 7 3 3c13 0 21 5 16 14M7 8l13 13"/></svg><span>Ingredientes</span></button>
+  <button class="tab"  data-tab="fichas"  data-gestor><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h15v18H5ZM3 7h4m-4 5h4m-4 5h4m3-9h6m-6 5h6"/></svg><span>Fichas técnicas</span></button>
+  <button class="tab"  data-tab="operacao" data-screen="cmv" data-gestor><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2h16v20H4ZM8 6h8M8 11h.5m3.5 0h.5m3.5 0h.5M8 15h.5m3.5 0h.5m3.5 0h.5M8 18h.5m3.5 0h4"/></svg><span>Calculadora CMV</span></button>
+  <button class="tab"  data-tab="operacao" data-screen="mix" data-gestor><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16M4 12h16M4 20h16M9 2v4m6 4v4m-6 4v4"/></svg><span>Real × teórico</span></button>
+  <div class="nav-title" data-fechador>Gestão</div>
+  <button class="tab"  data-tab="operacao" data-screen="relatorios" data-fechador><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8"/></svg><span>Resultados</span></button>
+  <button class="tab"  data-tab="operacao" data-screen="usuarios" data-gestor><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-3a6 5 0 0 0-13 0v3M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4q6 3 0 6m1 4q4 1 3 7"/></svg><span>Equipe</span></button>
+  <button class="tab"  data-tab="custos"  data-gestor><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v18l-3-2-4 2-4-2-3 2ZM9 8h6m-6 5h6"/></svg><span>Custos fixos</span></button>
+  <button class="tab"  data-tab="compras"  data-gestor><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h3l3 12h11l3-9H6m4 14h.5m7 0h.5"/></svg><span>Preços de compra</span></button>
+  <button class="tab"  data-tab="historico"  data-gestor><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6v5h5M3 11a9 9 0 1 1 2 7M12 7v6l4 2"/></svg><span>Histórico de estoque</span></button>
+  <button class="tab"  data-tab="relatorio"  data-gestor><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19 20 5M8 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M20 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></svg><span>CMV por produto</span></button>
+  <button class="tab" id="tab-btn-auditoria" data-tab="auditoria"  data-gestor><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6ZM8 12l3 3 5-6"/></svg><span>Auditoria e backup</span></button>
+  <button class="tab"  data-tab="caixa"  data-gestor><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v14H3Zm12 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg><span>Caixa anterior</span></button>
 </nav>
 <section id="tab-operacao" class="tab-content active" aria-live="polite"><div id="ops-root"><p>Carregando turno…</p></div></section>
+<datalist id="stock-categories"></datalist>
 <div id="op-print" aria-hidden="true"></div>
 
 <!-- ══════════════════════ MÓDULO 1 — INGREDIENTES ══════════════════════ -->
@@ -83,8 +81,8 @@
   <div class="section-header">
     <h2>Matriz de Ingredientes</h2>
     <div style="display:flex;gap:10px">
-      <button class="btn-secondary" onclick="IngPadrao.abrirModal()">📋 Lista Padrão</button>
-      <button class="btn-secondary" onclick="Preparos.abrirNovo()" title="Receita feita na casa que vira ingrediente: costela desfiada, abacaxi caramelizado, molho especial…">🍳 Novo Preparo</button>
+      <button class="btn-secondary" onclick="IngPadrao.abrirModal()">Lista padrão</button>
+      <button class="btn-secondary" onclick="Preparos.abrirNovo()" title="Receita feita na casa que vira ingrediente: costela desfiada, abacaxi caramelizado, molho especial…">Novo preparo</button>
       <button class="btn-primary" onclick="Ingredientes.abrirNovo()">+ Novo Ingrediente</button>
     </div>
   </div>
@@ -132,12 +130,12 @@
   <div class="section-header">
     <h2>Controle de Estoque</h2>
     <div style="display:flex;gap:10px">
-      <button class="btn-secondary" onclick="Estoque.carregar()">↻ Atualizar</button>
+      <button class="btn-secondary" onclick="Studio.refresh()">↻ Atualizar</button>
       <button class="btn-primary" id="btn-contagem" onclick="Estoque.abrirContagem()">📋 Contagem do Dia</button>
     </div>
   </div>
 
-  <div class="tutorial-box" id="tutorial-estoque">
+  <div id="inventory-actions"></div><div class="tutorial-box" id="tutorial-estoque">
     <div class="tutorial-top">
       <div class="tutorial-titulo"><span class="tutorial-icone">📦</span><strong>Como funciona o controle de estoque?</strong></div>
       <button class="tutorial-toggle" onclick="UI.toggleTutorial('tutorial-estoque')">Mostrar ▼</button>
@@ -191,6 +189,12 @@
     <div id="consumo-dia-conteudo"></div>
   </div>
 
+  <div class="stock-tools">
+    <input type="search" id="stock-search" aria-label="Buscar no estoque" placeholder="Buscar ingrediente…">
+    <select id="stock-state" aria-label="Situação"><option value="">Todos os saldos</option><option value="baixo">No mínimo ou abaixo</option><option value="zerado">Zerados</option><option value="ok">Acima do mínimo</option><option value="preco">Sem preço</option></select>
+    <select id="stock-group" aria-label="Categoria"></select>
+    <span id="stock-count"></span>
+  </div>
   <div class="card" style="margin-top:18px">
     <table>
       <thead>
@@ -291,7 +295,7 @@
           <li><strong>Nome, tipo e preço.</strong> Clique em <strong>+ Nova Ficha</strong>, escreva "Pizza de Calabresa", escolha o tipo 🍕 e o preço do seu cardápio (ex.: R$ 45,00).</li>
           <li><strong>Adicione os ingredientes.</strong> Clique em <strong>+ Adicionar</strong> e escolha na lista. <strong>Não está na lista?</strong> Escolha <strong>"➕ Cadastrar novo ingrediente…"</strong> e preencha ali mesmo: nome, quanto pagou e por quanto (5 kg, 6 latas…). Não precisa sair da ficha.</li>
           <li><strong>Informe as quantidades.</strong> Monte o produto UMA vez na bancada, pese cada item e anote em gramas/ml. Item comprado em lata/caixa? A dica mostra <em>"1 lata = 340 g"</em> — informe só os gramas que vão na porção (ex.: 30 g de milho).</li>
-          <li><strong>Acompanhe o CMV ao vivo.</strong> Enquanto preenche, o rodapé mostra o custo, o CMV% e quanto sobra por venda. <span style="color:var(--green)">Verde</span> = saudável (25–33%).</li>
+          <li><strong>Acompanhe o CMV ao vivo.</strong> O rodapé mostra o custo e a margem bruta. Simule as taxas de cada canal na Calculadora CMV.</li>
           <li><strong>Finalize.</strong> Clique em <strong>Salvar e Confirmar</strong> — o CMV vira oficial e entra no Relatório. Vai criar uma variação (outra pizza)? Use o botão <strong>Duplicar</strong> no card e troque só o que muda.</li>
         </ol>
       </div>
@@ -329,12 +333,8 @@
         <p>O CMV é o termômetro do seu cardápio: <strong>CMV% = (Custo Total ÷ Preço de Venda) × 100</strong>. Quanto menor, mais sobra para pagar contas e ter lucro.</p>
       </div>
       <div class="tutorial-bloco">
-        <span class="tutorial-label">REFERÊNCIA ABRASEL</span>
-        <div class="tutorial-tabela-referencia">
-          <div class="ref-linha ref-baixo"><span class="ref-faixa">Abaixo de 25%</span><span class="ref-status">⚠ Verifique</span><span class="ref-desc">Pode indicar porção pequena ou ingrediente barato demais — risco de perder cliente.</span></div>
-          <div class="ref-linha ref-saudavel"><span class="ref-faixa">25% a 33%</span><span class="ref-status">✔ Ideal</span><span class="ref-desc">Faixa saudável para hamburgueria e pizzaria.</span></div>
-          <div class="ref-linha ref-alerta"><span class="ref-faixa">Acima de 35%</span><span class="ref-status">🚨 Alerta</span><span class="ref-desc">Desperdício, preço baixo ou compra cara. Aja rápido.</span></div>
-        </div>
+        <span class="tutorial-label">MÉDIA DO CARDÁPIO</span>
+        <p>Cada ficha válida tem o mesmo peso. Para analisar as quantidades vendidas e a diferença de consumo do turno, abra Real × teórico.</p>
       </div>
     </div>
   </div>
@@ -378,10 +378,10 @@
 <!-- ══════════════════════ MÓDULO 7 — CAIXA DIÁRIO ══════════════════════ -->
 <section id="tab-caixa" class="tab-content">
   <div class="section-header">
-    <h2>Caixa Diário</h2>
+    <h2>Caixa anterior</h2>
     <div style="display:flex;gap:10px;align-items:center">
       <select id="caixa-seletor-mes" class="seletor-mes" onchange="Caixa.selecionarMes(this.value)"></select>
-      <button class="btn-primary" onclick="Caixa.abrirLancamento()">+ Lançamento</button>
+      <button class="btn-primary" id="old-cash-add" onclick="Caixa.abrirLancamento()">+ Lançamento</button>
     </div>
   </div>
 
@@ -462,8 +462,8 @@
         <p>Gastos que existem <strong>todo mês independente das vendas</strong>: aluguel, salários, luz, gás. A conta de luz de janeiro é diferente da de julho — por isso cada mês tem seu próprio registro.</p>
       </div>
       <div class="tutorial-bloco tutorial-info">
-        <span class="tutorial-label">RATEIO = CMV REAL</span>
-        <p>Informando quantos produtos você vende no mês, o sistema calcula o <strong>custo fixo por produto</strong>. Ative "Incluir Rateio" numa ficha para ver o custo verdadeiro do prato.</p>
+        <span class="tutorial-label">RATEIO PARA PRECIFICAÇÃO</span>
+        <p>Informe o volume vendido para calcular o custo fixo por unidade. A ficha mostra essa parcela separada do CMV.</p>
       </div>
       <div class="tutorial-bloco tutorial-alerta">
         <span class="tutorial-label">EXEMPLO</span>
@@ -568,7 +568,7 @@
             <p class="rateio-explicacao" id="rateio-explicacao">Preencha os custos e as vendas do mês.</p>
           </div>
           <div class="custos-aviso">
-            <strong>Como usar:</strong> ative <em>"Incluir Rateio"</em> ao criar/editar uma Ficha Técnica para somar este valor ao CMV e ver o custo real do produto.
+            Ative o rateio na ficha para consultar a parcela fixa por produto. No fechamento, confira os fixos apropriados uma única vez.
           </div>
           <div style="display:flex;gap:10px;justify-content:flex-end">
             <button class="btn-danger" onclick="CustosFixos.excluirMes()">Excluir Mês</button>
@@ -637,6 +637,7 @@
       <button class="modal-close" onclick="UI.fecharModal('modal-compra')">✕</button>
     </div>
     <form id="form-compra" onsubmit="Ingredientes.salvarCompra(event)">
+      <label class="op-field">Categoria de estoque<input id="compra-categoria" list="stock-categories" maxlength="60" placeholder="Escolha ou crie uma categoria"></label>
       <input type="hidden" id="compra-id" />
       <div class="form-group">
         <label class="campo-com-dica">Nome do Ingrediente *<span class="dica-icone" data-dica="Nome claro e consistente. Ex: 'Carne Moída 80/20', 'Queijo Mussarela'. Use sempre o mesmo nome para não duplicar.">?</span></label>
@@ -738,6 +739,7 @@
       <button class="modal-close" onclick="UI.fecharModal('modal-editar-ing')">✕</button>
     </div>
     <form id="form-editar-ing" onsubmit="Ingredientes.salvarEdicao(event)">
+      <label class="op-field">Categoria de estoque<input id="editar-categoria" list="stock-categories" maxlength="60"></label>
       <input type="hidden" id="editar-ing-id" />
       <div class="form-group">
         <label>Nome do Ingrediente *</label>
@@ -824,8 +826,8 @@
 
       <label class="toggle-label">
         <input type="checkbox" id="ficha-rateio" onchange="Fichas.recalcularLive()" />
-        <span>Incluir Rateio de Custos Fixos no CMV</span>
-        <span class="dica-icone" data-dica="Soma a parcela de custos fixos (aluguel, salários, etc.) do mês mais recente. Mostra o CMV REAL — maior, porém verdadeiro.">?</span>
+        <span>Exibir também custo com rateio</span>
+        <span class="dica-icone" data-dica="Soma a parcela de custos fixos (aluguel, salários, etc.) do mês mais recente. Exibido à parte para preservar o CMV e evitar duplicar custos.">?</span>
       </label>
 
       <div class="ingredientes-secao">
@@ -920,7 +922,7 @@
       <div class="modal-actions">
         <button type="button" class="btn-secondary" onclick="UI.fecharModal('modal-ficha')">Cancelar</button>
         <button type="submit" class="btn-secondary" title="Guarda a ficha para terminar depois — ainda não entra no relatório">Salvar Rascunho</button>
-        <button type="submit" class="btn-primary" onclick="Fichas._confirmarAoSalvar=true" title="Salva e já oficializa o CMV — a ficha entra no relatório">Salvar e Confirmar ✓</button>
+        <button type="submit" class="btn-primary" value="confirmar" title="Salva e já oficializa o CMV — a ficha entra no relatório">Salvar e Confirmar ✓</button>
       </div>
     </form>
   </div>
@@ -1270,6 +1272,8 @@
 <div id="toast" class="toast hidden"></div>
 
 <script src="js/operacao.js"></script>
+<script src="js/custos.js"></script>
+<script src="js/studio.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

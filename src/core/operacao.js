@@ -89,6 +89,58 @@ function generate(body,actor) {
   const f={id:randomUUID(),turno_id:t.id,modelo_id:m.id,data:t.data,turno:t.nome,modelo:structuredClone(m),status:'rascunho',versao:0,valores:{},publicacoes:[]};
   db.folhas.push(f);save(db,actor,'gerar_folha',f.id);return f;
 }
+// Folha avulsa. Compartilha as regras de rascunho, publicação e retificação.
+function inventory(body,actor,id) {
+  allow(actor);
+  const db=data(),t=opened(db,id),tipo=body.tipo;
+  check(['abertura','contagem','producao'].includes(tipo),'Etapa de inventário inválida.');
+  const prod=tipo==='producao';
+  const sheets=db.folhas.filter(f=>f.turno_id===id&&f.status!=='cancelada');
+  const existing=sheets.find(f=>f.avulsa===tipo&&f.status==='rascunho'&&(!prod||f.modelo.linhas[0].ingrediente_id===body.item));
+  if(existing)return existing;
+  const counted=new Set(sheets.filter(f=>f.status==='publicada').flatMap(f=>f.modelo.linhas
+    .filter(l=>l.tipo===tipo && f.valores[l.id]?.status==='confirmado').map(l=>l.ingrediente_id)));
+  const moved=new Set(storage.listarMovimentos().filter(m=>m.turno_id===id).map(m=>m.ingrediente_id));
+  const items=storage.listarIngredientes().filter(i=>prod?i.id===body.item&&i.receita:
+    !counted.has(i.id)&&(tipo!=='abertura'||!moved.has(i.id))).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  check(items.length,prod?'Selecione um preparo.':'Nenhum item elegível. Confira as folhas e as movimentações deste turno.');
+  const modelo={id:randomUUID(),versao:1,nome:prod?'Produção · '+items[0].nome:tipo==='abertura'?'Inventário de abertura':'Contagem final',
+    setor:'Estoque',instrucoes:prod?'Registre as levas e o rendimento total.':'Conte o saldo físico. Escreva 0 para itens zerados.',
+    linhas:items.slice(0,150).map((i,n)=>({id:randomUUID(),ordem:n+1,tipo,ingrediente_id:i.id,nome:i.nome,
+      unidade:prod?'levas':units.UNIDADE_EXIBICAO[i.unidade_base].unidade,unidade_base:i.unidade_base,
+      ...(prod?{receita:i.receita}:{})}))};
+  const f={id:randomUUID(),avulsa:tipo,modelo_id:modelo.id,data:t.data,turno:t.nome,turno_id:id,modelo,status:'rascunho',versao:0,valores:{},publicacoes:[]};
+  db.folhas.push(f);save(db,actor,'inventario',f.id);return f;
+}
+
+// O mix é referência para o consumo. Não duplica receita nem baixa saldo contado.
+function mix(body,actor,id){
+  allow(actor,['gestor']);
+  const db=data(),t=opened(db,id),cmv=require('./cmv');
+  check((t.mix?.versao||0)===body.versao,'O detalhamento mudou. Atualize o painel.',409);
+  check(Array.isArray(body.itens)&&body.itens.length<=1000,'Lista inválida.');
+  const seen=new Set();
+  const itens=body.itens.map(row=>{
+    const f=storage.buscarFichaPorId(row.id);
+    check(f?.status==='confirmado'&&!seen.has(row.id),'Use uma vez cada ficha confirmada.');
+    seen.add(row.id);
+    const qtd=quantity(row.qtd);
+    check(qtd>0&&Number.isInteger(qtd)&&qtd<=100000,'Informe unidades inteiras de 1 a 100.000.');
+    const c=cmv.calcularCMV(f);
+    check(c.valido,'Corrija o preço ou os insumos da ficha '+f.nome+'.');
+    return {id:f.id,nome:f.nome,qtd,insumos:Math.round(c.custo_total_insumos*100),
+      embalagem:Math.round(c.custo_embalagem*100),preco:Math.round(c.preco_venda*100),
+      componentes:c.detalhamento.map(d=>({id:d.ingrediente_id,nome:d.nome,base:d.unidade_base,
+        consumo:d.quantidade_usada*d.fator_correcao*qtd,custo:d.custo_base}))};
+  });
+  const total=k=>itens.reduce((n,i)=>n+i.qtd*i[k],0);
+  check(['insumos','embalagem','preco'].every(k=>Number.isSafeInteger(total(k))),'Custo acima do limite.');
+  if(t.mix){t.historico_mix||=[];t.historico_mix.push(t.mix);}
+  t.mix={itens,versao:body.versao+1,actor:actor.id,at:iso(),completo:itens.length>0&&body.completo===true,
+    insumos:total('insumos'),embalagem:total('embalagem'),venda:total('preco')};
+  save(db,actor,'mix_vendas',t.id);return t.mix;
+}
+
 function cancelSheet(id,body,actor) {
   allow(actor,['gestor']);const db=data(),f=getSheet(db,id);opened(db,f.turno_id);
   check(f.status==='rascunho','Somente uma folha em rascunho pode ser cancelada.');
@@ -130,6 +182,7 @@ function publishSheet(id,body,actor) {
     let result;
     if(['abertura','contagem','perda','consumo','producao'].includes(kind)) {
       const ing=item(row.ingrediente_id);
+      if(q>0&&kind==='abertura')check(Number(ing.custo_base)>0,'Cadastre o preço de '+ing.nome+' em Ingredientes antes de publicar o saldo inicial.');
       check(ing.unidade_base===row.unidade_base && (row.unidade!=='emb'||JSON.stringify(ing.embalagem)===JSON.stringify(row.embalagem)),'Unidade alterada desde a emissão da folha.');
       if(kind==='abertura') check(!storage.listarMovimentos().some(m=>m.ingrediente_id===ing.id&&m.data>=t.aberto_em&&m.folha_id!==id),'Conte a abertura antes das movimentações deste item.');
       if(kind==='producao') {
@@ -181,7 +234,9 @@ function rectifySheet(id,body,actor) {
 }
 function config(body,actor) {
   allow(actor,['gestor']);const db=data();
-  if(body.canal){const name=label(body.canal);check(!db.canais.includes(name),'Canal já existe.');db.canais.push(name);}
+  check(body.canal||body.categoria||body.competencia,'Informe um canal ou uma categoria.');
+  if(body.canal){const name=label(body.canal);check(!db.canais.includes(name),'Canal já existe.');check(!Object.hasOwn(Object.prototype,name),'Nome de canal reservado.');db.canais.push(name);
+    const t=db.turnos.find(t=>t.status==='aberto');if(t?.canais_esperados)t.canais_esperados.push(name);}
   if(body.categoria){const name=label(body.categoria);check(!db.categorias.includes(name),'Categoria já existe.');db.categorias.push(name);}
   if(body.competencia){
     check(/^\d{4}-\d{2}$/.test(body.competencia),'Competência inválida.');
@@ -396,7 +451,7 @@ function calculate(t,db) {
     const value=Number.isSafeInteger(m.valor_movimento_centavos)?-m.valor_movimento_centavos:(Math.round(q*cost*100)||0);
     if(measuredIds.has(m.ingrediente_id))measured+=value;else known+=value;
     if(m.natureza==='perda')loss+=value;
-    if(q)sources.push({id:m.id,nome:m.ingrediente_nome,valor:value,tipo:m.natureza||m.tipo,motivo:m.motivo,medido:measuredIds.has(m.ingrediente_id)});
+    if(q)sources.push({id:m.id,ingrediente_id:m.ingrediente_id,quantidade:q,nome:m.ingrediente_nome,valor:value,tipo:m.natureza||m.tipo,motivo:m.motivo,medido:measuredIds.has(m.ingrediente_id)});
   }
   if(reliable.length!==ingredients.length || !ingredients.length || !t.estoque_completo)pending.push('Cobertura do CMV incompleta');
   if(measured<0||known<0)pending.push('Divergência positiva de estoque: conferir entradas');
@@ -443,7 +498,7 @@ function calculate(t,db) {
     return {turno_id:origin.id,data:origin.data,canal:name,meio,previsto,baixado,saldo:previsto-baixado};
   }))).filter(x=>x.previsto>0);
   const payables=db.turnos.flatMap(origin=>[...origin.despesas,...origin.entregas].map(e=>({id:e.id,data:origin.data,nome:e.nome,valor:e.valor,saldo:e.valor-db.turnos.flatMap(x=>x.caixa).filter(c=>c.referencia===e.id).reduce((s,c)=>s+(c.tipo==='pagamento'?c.valor:c.tipo==='reembolso'?-c.valor:0),0)})));
-  return {bruto,liquido,cmv,medido:measured,consumo_registrado:known,estimativa:t.estimativa,coverage:{count:reliable.length,total:ingredients.length},complete,loss,fees,deliveryCost,variaveis,margem,fixos:t.fixos,operacional,final,drawer,contado:t.contado,diff,transit,flow,received,courierAccounts,receivables,payables,receber:receivables.reduce((s,r)=>s+r.saldo,0),pagar:payables.reduce((s,r)=>s+r.saldo,0),balance,pending:[...new Set(pending)],sources,composition:{vendas:t.vendas,despesas:t.despesas,entregas:t.entregas,caixa:t.caixa,liquidacoes:t.liquidacoes,ajustes_taxa:t.ajustes_taxa||[]}};
+  return {mix:t.mix||null,bruto,liquido,cmv,medido:measured,consumo_registrado:known,estimativa:t.estimativa,coverage:{count:reliable.length,total:ingredients.length},complete,loss,fees,deliveryCost,variaveis,margem,fixos:t.fixos,operacional,final,drawer,contado:t.contado,diff,transit,flow,received,courierAccounts,receivables,payables,receber:receivables.reduce((s,r)=>s+r.saldo,0),pagar:payables.reduce((s,r)=>s+r.saldo,0),balance,pending:[...new Set(pending)],sources,composition:{vendas:t.vendas,despesas:t.despesas,entregas:t.entregas,caixa:t.caixa,liquidacoes:t.liquidacoes,ajustes_taxa:t.ajustes_taxa||[]}};
 }
 function close(body,actor,id){
   allow(actor);const db=data(),t=getTurn(db,id);
@@ -464,8 +519,11 @@ function overview(actor){
   allow(actor,['gestor','fechador','cozinha']);const db=data();
   const t=db.turnos.find(t=>t.status==='aberto')||db.turnos.at(-1)||null;
   const results=db.turnos.filter(x=>x.fechamentos.length).map(x=>{const revision=x.fechamentos.at(-1);return {...revision,id:x.id,fechamento_id:revision.id,data:x.data,nome:x.nome,responsavel:revision.nome,revisoes:x.fechamentos.slice(0,-1)};});
-  if(actor.role==='cozinha')return {turno:t?{id:t.id,data:t.data,nome:t.nome,status:t.status}:null,modelos:db.modelos,folhas:db.folhas.filter(f=>f.turno_id===t?.id),ator:actor};
-  return {turno:t,fixos_mensais:db.fixos_mensais||{},entregadores:db.entregadores,modelos:db.modelos,folhas:db.folhas.filter(f=>f.turno_id===t?.id),canais:db.canais,categorias:db.categorias,resultado:t?(t.status==='publicado'?t.fechamentos.at(-1).resultado:calculate(t,db)):null,historico:results,auditoria:actor.role==='gestor'?(db.audit||[]).slice(-100).reverse():undefined,ator:actor};
+  const ingredientes=storage.listarIngredientes().map(({id,nome,unidade_base,estoque_atual,embalagem,receita,custo_base,categoria,estoque_minimo})=>
+    ({id,nome,unidade_base,estoque_atual,embalagem,receita:!!receita,categoria,estoque_minimo,...(actor.role==='cozinha'?{}:{custo_base})}));
+  if(actor.role==='cozinha')return {ingredientes,turno:t?{id:t.id,data:t.data,nome:t.nome,status:t.status}:null,modelos:db.modelos,folhas:db.folhas.filter(f=>f.turno_id===t?.id),ator:actor};
+  const fichas=actor.role==='gestor'?storage.listarFichas().map(({cmv_cache,...f})=>f):[];
+  return {ingredientes,fichas,fornecedores:storage.listarFornecedores(),estoque:actor.role==='gestor'?estoque.panorama():undefined,turno:t,fixos_mensais:db.fixos_mensais||{},entregadores:db.entregadores,modelos:db.modelos,folhas:db.folhas.filter(f=>f.turno_id===t?.id),canais:db.canais,categorias:db.categorias,resultado:t?(t.status==='publicado'?t.fechamentos.at(-1).resultado:calculate(t,db)):null,historico:results,auditoria:actor.role==='gestor'?(db.audit||[]).slice(-100).reverse():undefined,ator:actor};
 }
-module.exports={voidFinance,receive,returnPurchase,stockException,cancelSheet,open,template,generate,draft,publishSheet,rectifySheet,config,channel,expense,delivery,cash,settle,review,close,reopen,overview,money,quantity,calculate};
+module.exports={mix,inventory,voidFinance,receive,returnPurchase,stockException,cancelSheet,open,template,generate,draft,publishSheet,rectifySheet,config,channel,expense,delivery,cash,settle,review,close,reopen,overview,money,quantity,calculate};
 

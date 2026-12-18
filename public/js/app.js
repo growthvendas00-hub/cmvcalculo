@@ -108,6 +108,7 @@ const API = {
       throw { erro: 'Sessão expirada. Faça login novamente.', _auth: true };
     }
     if (!r.ok) throw data;
+    if(method!=='GET'&&!path.startsWith('/auth'))Operacao.stale=true;
     return data;
   },
   get(p) { return API.req('GET', p); },
@@ -236,20 +237,20 @@ const Ingredientes = {
         ? `<code style="color:var(--accent)">${Fmt.custoUnit(ing.custo_base, ing.unidade_base)}</code>`
         : `<span class="badge-sem-preco">⚠ Sem preço</span>`;
       const ultima = ing.historico?.length ? Fmt.data(ing.historico[ing.historico.length-1].data) : '—';
-      const nomeJS = ing.nome.replace(/'/g, "\\'");
+      const nomeJS = Operacao.escape(JSON.stringify(ing.nome).slice(1,-1).replaceAll("'", "\\u0027"));
       const ehPreparo = !!ing.receita;
       const embTag = ehPreparo
         ? `<span class="emb-tag prep-tag" title="Preparo — o custo é calculado pela receita e atualizado quando o preço de um insumo muda">🍳 preparo</span>`
         : (ing.embalagem
           ? `<span class="emb-tag" title="Comprado por embalagem">📦 ${Operacao.escape(ing.embalagem.nome)} = ${Operacao.escape(ing.embalagem.conteudo)} ${Operacao.escape(ing.embalagem.unidade)}</span>` : '');
       // Item de unidade que talvez seja usado pesando (alface, costela…)
-      const btnConverter = (!ehPreparo && ing.unidade_base === 'un')
+      const btnConverter = (!Studio.active && !ehPreparo && ing.unidade_base === 'un')
         ? `<button class="btn-edit" onclick="ConverterUn.abrir('${ing.id}')" title="Compra por unidade mas usa pesando? Converte preço, estoque e fichas para gramas de uma vez">⚖️ Usar por peso</button>` : '';
       const acoes = ehPreparo
         ? `<button class="btn-edit" onclick="Preparos.editar('${ing.id}')">Receita</button>
            <button class="btn-confirm" onclick="Preparos.producao('${ing.id}','${nomeJS}')" title="Dá entrada do rendimento no estoque e baixa os ingredientes usados">Produzi uma leva</button>
            <button class="btn-danger" onclick="Ingredientes.excluir('${ing.id}','${nomeJS}')">Excluir</button>`
-        : `<button class="${temPreco ? 'btn-edit' : 'btn-confirm'}" onclick="Ingredientes.registrarPreco('${ing.id}')">${temPreco ? 'Nova Compra' : 'Registrar Preço'}</button>
+        : `<button class="${temPreco ? 'btn-edit' : 'btn-confirm'}" onclick="Ingredientes.registrarPreco('${ing.id}')">${temPreco ? (Studio.active?'Atualizar preço':'Nova Compra') : 'Registrar Preço'}</button>
            ${btnConverter}
            <button class="btn-edit" onclick="Ingredientes.editar('${ing.id}')">Editar</button>
            <button class="btn-danger" onclick="Ingredientes.excluir('${ing.id}','${nomeJS}')">Excluir</button>`;
@@ -292,6 +293,11 @@ const Ingredientes = {
     Ingredientes._setModo('medida');
     Ingredientes._carregarFornecedores();
     document.getElementById('compra-preview').style.display = 'none';
+    const check=document.getElementById('compra-lancar-estoque');
+    check.closest('label').hidden=Studio.active;check.checked=!Studio.active;
+    const current=_ingredientes.find(i=>i.id===document.getElementById('compra-id').value);
+    document.getElementById('compra-categoria').value=current?.categoria||'';
+    if(Studio.active)document.getElementById('modal-compra-titulo').textContent='Preço de referência · entrada em Recebimentos';
     UI.abrirModal('modal-compra');
   },
 
@@ -317,6 +323,11 @@ const Ingredientes = {
       document.getElementById('compra-emb-unidade').value = (UNIDADES_POR_BASE[ing.unidade_base]||['g'])[ (ing.unidade_base==='un'?0:1) ] || ing.unidade_base;
       Ingredientes._setModo('medida');
     }
+    const check=document.getElementById('compra-lancar-estoque');
+    check.closest('label').hidden=Studio.active;check.checked=!Studio.active;
+    const current=_ingredientes.find(i=>i.id===document.getElementById('compra-id').value);
+    document.getElementById('compra-categoria').value=current?.categoria||'';
+    if(Studio.active)document.getElementById('modal-compra-titulo').textContent='Preço de referência · entrada em Recebimentos';
     UI.abrirModal('modal-compra');
   },
 
@@ -374,6 +385,7 @@ const Ingredientes = {
     const body = {
       nome: document.getElementById('compra-nome').value,
       fornecedor: document.getElementById('compra-fornecedor').value,
+      categoria:document.getElementById('compra-categoria').value,
       valor_total: parseFloat(document.getElementById('compra-valor').value),
       lancar_estoque: document.getElementById('compra-lancar-estoque').checked,
     };
@@ -411,6 +423,7 @@ const Ingredientes = {
     document.getElementById('form-editar-ing').reset();
     document.getElementById('editar-ing-id').value = ing.id;
     document.getElementById('editar-ing-nome').value = ing.nome;
+    document.getElementById('editar-categoria').value=ing.categoria||'';
     document.getElementById('editar-ing-unidade').value = ing.unidade_base;
     const tem = !!ing.embalagem;
     document.getElementById('editar-ing-tem-emb').checked = tem;
@@ -443,6 +456,7 @@ const Ingredientes = {
     const id = document.getElementById('editar-ing-id').value;
     const body = {
       nome: document.getElementById('editar-ing-nome').value,
+      categoria: document.getElementById('editar-categoria').value,
       unidade_base: document.getElementById('editar-ing-unidade').value,
     };
     if (document.getElementById('editar-ing-tem-emb').checked) {
@@ -549,8 +563,8 @@ const Fichas = {
     const cmv = f.cmv_cache;
     const cmvHtml = (f.status === 'confirmado' && cmv?.valido)
       ? `<div class="cmv-indicator cmv-${cmv.indicador_classe}">CMV: ${Fmt.pct(cmv.cmv_percentual)} — ${cmv.indicador}</div>` : '';
-    const rateioTag = f.incluir_rateio ? '<span style="font-size:0.7rem;color:var(--green);margin-left:6px">+ Custos Fixos</span>' : '';
-    const nomeJS = f.nome.replace(/'/g, "\\'");
+    const rateioTag = f.incluir_rateio ? '<span style="font-size:0.7rem;color:var(--green);margin-left:6px">Rateio à parte</span>' : '';
+    const nomeJS = Operacao.escape(JSON.stringify(f.nome).slice(1,-1).replaceAll("'", "\\u0027"));
     const tipos = { hamburguer:'🍔 Hamburguer', pizza:'🍕 Pizza', bebida:'🥤 Bebida', porcao:'🍟 Porção', outro:'🍽 Outro' };
     return `<div class="ficha-card ${f.status}">
       <div class="ficha-card-header">
@@ -639,7 +653,7 @@ const Fichas = {
     // textContent (não innerHTML): nomes de embalagem são texto do usuário
     info.textContent = partes.join(' · ');
     // Item por unidade (alface, costela…): atalho para usar pesando
-    if (ing.unidade_base === 'un' && !ing.receita) {
+    if (!Studio.active && ing.unidade_base === 'un' && !ing.receita) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'link-converter';
@@ -664,15 +678,15 @@ const Fichas = {
       else semPreco = true;
     });
     if (!linhas) { bar.style.display = 'none'; return; }
-    const total = custo + (parseFloat(document.getElementById('ficha-embalagem').value) || 0);
+    const total = (Math.round((custo+Number.EPSILON)*100)/100) + (parseFloat(document.getElementById('ficha-embalagem').value) || 0);
     document.getElementById('fl-custo').textContent = Fmt.moeda(total);
     const preco = parseFloat(document.getElementById('ficha-preco').value);
     const elCmv = document.getElementById('fl-cmv');
     const elMargem = document.getElementById('fl-margem');
-    if (preco > 0) {
+    if (preco > 0 && !semPreco) {
       const pct = (total / preco) * 100;
       elCmv.textContent = Fmt.pct(pct);
-      elCmv.style.color = pct <= 33 ? 'var(--green)' : pct <= 35 ? 'var(--yellow)' : 'var(--red)';
+      elCmv.style.color = pct < 100 ? 'var(--green)' : 'var(--red)';
       elMargem.textContent = Fmt.moeda(preco - total);
     } else {
       elCmv.textContent = '—'; elCmv.style.color = '';
@@ -680,7 +694,7 @@ const Fichas = {
     }
     const avisos = [];
     if (semPreco) avisos.push('⚠ Há ingrediente sem preço — o valor acima está incompleto.');
-    if (document.getElementById('ficha-rateio').checked) avisos.push('Prévia sem o rateio de custos fixos (ele entra ao Confirmar).');
+    if (document.getElementById('ficha-rateio').checked) avisos.push('O rateio aparece separado do CMV ao confirmar.');
     document.getElementById('fl-aviso').textContent = avisos.join(' ');
     bar.style.display = 'block';
   },
@@ -694,7 +708,7 @@ const Fichas = {
   _confirmarAoSalvar: false, // setado pelo botão "Salvar e Confirmar"
   async salvar(e) {
     e.preventDefault();
-    const confirmarDepois = Fichas._confirmarAoSalvar;
+    const confirmarDepois = e.submitter?.value==='confirmar';
     Fichas._confirmarAoSalvar = false;
     const id = document.getElementById('ficha-id').value;
     const ingredientes = Fichas.coletar();
@@ -771,7 +785,7 @@ const Fichas = {
       cont.innerHTML = `<div style="padding:20px">
         <div class="erros-bloco">
           <div class="erros-bloco-titulo">⛔ Cálculo bloqueado — corrija antes de confirmar</div>
-          <ul>${cmv.erros.map(e=>`<li>${e}</li>`).join('')}</ul>
+          <ul>${cmv.erros.map(e=>`<li>${Operacao.escape(e)}</li>`).join('')}</ul>
         </div>
         <p style="font-size:0.82rem;color:var(--text-muted);margin-top:10px;line-height:1.6">
           Vá em <strong>Ingredientes</strong>, clique em <strong>Registrar Preço</strong> no item indicado e volte para confirmar.
@@ -801,7 +815,8 @@ const Fichas = {
         <div class="totais-item"><span>Insumos</span><strong>${Fmt.moeda(cmv.custo_total_insumos)}</strong></div>
         <div class="totais-item"><span>Embalagem</span><strong>${Fmt.moeda(cmv.custo_embalagem)}</strong></div>
         ${rateioRow}
-        <div class="totais-item"><span>Custo Total</span><strong style="color:var(--accent)">${Fmt.moeda(cmv.custo_total)}</strong></div>
+        ${cmv.custo_rateio>0?'<div class="totais-item"><span>Com rateio</span><strong>'+Fmt.moeda(cmv.custo_com_rateio)+'</strong></div>':''}
+        <div class="totais-item"><span>CMV unitário</span><strong style="color:var(--accent)">${Fmt.moeda(cmv.custo_total)}</strong></div>
         <div class="totais-item"><span>Preço de Venda</span><strong>${Fmt.moeda(cmv.preco_venda)}</strong></div>
         <div class="totais-item"><span>Margem Bruta</span><strong style="color:var(--green)">${Fmt.moeda(cmv.margem_bruta)}</strong></div>
         <div class="totais-item"><span>CMV %</span><strong class="cmv-${cmv.indicador_classe}" style="font-size:1.3rem;padding:2px 8px;border-radius:6px">${Fmt.pct(cmv.cmv_percentual)}</strong></div>
@@ -1149,6 +1164,7 @@ const Preparos = {
 
   // "Produzi uma leva": entrada do rendimento + baixa dos ingredientes
   async producao(id, nome) {
+    if(Studio.active)return Operacao.execute(()=>Studio.inventory('producao',id));
     const resp = prompt(`Quantas levas de "${nome}" você produziu?\n(1 leva = a receita inteira; pode usar 0,5 para meia receita)`, '1');
     if (resp === null) return;
     const levas = parseFloat(String(resp).replace(',', '.'));
@@ -1167,15 +1183,15 @@ const Preparos = {
 const Relatorio = {
   async carregar() {
     const data = await API.get('/relatorio');
-    const cor = v => v===null?'var(--text-muted)':v<25?'var(--yellow)':v<=33?'var(--green)':v<=35?'var(--yellow)':'var(--red)';
-    const txt = v => v===null?'—':v<25?'⚠ CMV baixo':v<=33?'✔ Saudável':v<=35?'⚠ No limite':'🚨 CMV Alto';
+    const cor = v => v>=100?'var(--red)':'var(--text)';
     document.getElementById('relatorio-resumo').innerHTML = `
       <div class="resumo-card"><div class="valor">${data.total_produtos}</div><div class="label">Produtos Confirmados</div></div>
       <div class="resumo-card"><div class="valor" style="color:${cor(data.cmv_medio)}">${data.cmv_medio!==null?Fmt.pct(data.cmv_medio):'—'}</div><div class="label">CMV Médio</div></div>
-      <div class="resumo-card"><div class="valor" style="font-size:1rem">${txt(data.cmv_medio)}</div><div class="label">Saúde Geral</div></div>`;
+      <div class="resumo-card"><div class="valor">${data.relatorio.filter(i=>!i.cmv?.valido).length}</div><div class="label">Fichas a revisar</div></div>`;
     const lista = document.getElementById('relatorio-lista');
     if (!data.relatorio.length) { lista.innerHTML = '<p class="empty">Nenhum produto confirmado. Confirme fichas para gerar o relatório.</p>'; return; }
-    lista.innerHTML = data.relatorio.filter(i=>i.cmv?.valido).map(item => {
+    lista.innerHTML = data.relatorio.map(item => {
+      if(!item.cmv?.valido)return '<p class="warn">'+Operacao.escape(item.nome)+' · Revise preços e quantidades na ficha.</p>';
       const cmv = item.cmv;
       const rows = cmv.detalhamento.map(d => `<tr>
         <td>${Operacao.escape(d.nome)}</td><td style="text-align:right">${d.quantidade_usada} ${d.unidade_base}</td>
@@ -1200,7 +1216,7 @@ const Relatorio = {
             <div class="totais-item"><span>Insumos</span><strong>${Fmt.moeda(cmv.custo_total_insumos)}</strong></div>
             <div class="totais-item"><span>Embalagem</span><strong>${Fmt.moeda(cmv.custo_embalagem)}</strong></div>
             ${rateio}
-            <div class="totais-item"><span>Custo Total</span><strong>${Fmt.moeda(cmv.custo_total)}</strong></div>
+            <div class="totais-item"><span>CMV unitário</span><strong>${Fmt.moeda(cmv.custo_total)}</strong></div>
             <div class="totais-item"><span>Preço</span><strong>${Fmt.moeda(cmv.preco_venda)}</strong></div>
             <div class="totais-item"><span>Margem Bruta</span><strong style="color:var(--green)">${Fmt.moeda(cmv.margem_bruta)}</strong></div>
           </div></div></div>`;
@@ -1430,7 +1446,11 @@ let _estoquePanorama = null;
 
 const Estoque = {
   async carregar() {
-    const data = await API.get('/estoque');
+    if(Operacao.stale||Date.now()-Operacao.loadedAt>=60000)await Operacao.load();
+    const data=Operacao.state?.estoque;
+    if(!data||Operacao.stale)throw Error('Atualize o painel para consultar os saldos.');
+    document.querySelector('#inventory-actions').innerHTML=Studio.inventoryBar();
+    document.querySelector('#btn-contagem').hidden=Studio.active;
     _estoquePanorama = data;
     _estoqueItens = data.itens;
 
@@ -1456,7 +1476,7 @@ const Estoque = {
 
     // Saída rápida (baixa do quartinho em 2 toques)
     const srBox = document.getElementById('saida-rapida-box');
-    if (_estoqueItens.length) {
+    if (_estoqueItens.length && !Studio.active) {
       srBox.style.display = 'block';
       const sel = document.getElementById('sr-item');
       const anterior = sel.value;
@@ -1497,6 +1517,7 @@ const Estoque = {
     // Tabela completa
     const tbody = document.getElementById('lista-estoque');
     if (!_estoqueItens.length) {
+      Studio.stockTools();
       tbody.innerHTML = '<tr><td colspan="6" class="empty">Nenhum ingrediente cadastrado. Cadastre os itens na aba <strong>Ingredientes</strong> (com preço) e eles aparecerão aqui.</td></tr>';
       document.getElementById('estoque-historico').innerHTML = '';
       return;
@@ -1504,7 +1525,7 @@ const Estoque = {
     tbody.innerHTML = _estoqueItens.map(i => {
       const badge = { ok:'<span class="badge-estoque ok">Em estoque</span>', baixo:'<span class="badge-estoque baixo">Baixo</span>', zerado:'<span class="badge-estoque zerado">Zerado</span>' }[i.situacao];
       const minimo = i.minimo_base > 0 ? fmtQtd(i.minimo_exibicao, i.unidade_exibicao) : '<span style="color:var(--text-muted)">—</span>';
-      return `<tr>
+      return `<tr data-id="${i.id}">
         <td data-label="Ingrediente"><strong class="link-historico" onclick="Historico.timeline('${i.id}')" title="Ver linha do tempo">${Operacao.escape(i.nome)}</strong></td>
         <td data-label="Em Estoque" style="text-align:right"><strong>${fmtQtd(i.estoque_exibicao, i.unidade_exibicao)}</strong>${i.estoque_embalagem!=null?`<br><small style="color:var(--text-muted)">≈ ${i.estoque_embalagem} ${Operacao.escape(i.embalagem.nome)}</small>`:''}</td>
         <td data-label="Mínimo" style="text-align:right;color:var(--text-muted)">${minimo}</td>
@@ -1518,6 +1539,7 @@ const Estoque = {
       </tr>`;
     }).join('');
 
+    Studio.stockTools();
     Estoque.carregarHistorico();
   },
 
@@ -1555,7 +1577,8 @@ const Estoque = {
     const i = _estoqueItens.find(x => x.id === id);
     const unSel = document.getElementById('sr-unidade');
     const info = document.getElementById('sr-info');
-    if (!i) { unSel.innerHTML = ''; info.textContent = ''; return; }
+    unSel.disabled=!i;
+    if (!i) { unSel.innerHTML = '<option>Escolha o item</option>'; info.textContent = ''; return; }
     unSel.innerHTML = opcoesUnidadeIng(i, i.embalagem ? 'emb' : null);
     const eqEmb = i.estoque_embalagem != null ? ` (≈ ${i.estoque_embalagem} ${i.embalagem.nome})` : '';
     info.textContent = `Em estoque: ${fmtQtd(i.estoque_exibicao, i.unidade_exibicao)}${eqEmb}`;
@@ -1740,6 +1763,7 @@ const Estoque = {
   },
 
   abrirMovimento(id, tipo = 'entrada') {
+    if(Studio.active)return Studio.routeStock(id,tipo);
     const i = _estoqueItens.find(x => x.id === id);
     if (!i) return;
     document.getElementById('form-estoque').reset();
@@ -1975,6 +1999,9 @@ const Auth = {
   },
   exigirLogin() {
     _appIniciado = false;
+    Operacao.state=Operacao.sheet=Operacao.model=null;
+    Operacao.ingredients=[];Operacao.version=(Operacao.version||0)+1;
+    document.querySelectorAll('.modal').forEach(m=>m.classList.add('hidden'));
     document.getElementById('btn-logout').classList.add('hidden');
     document.getElementById('btn-senha').classList.add('hidden');
     Auth._mostrar('login');
@@ -2297,22 +2324,18 @@ const Backup = {
 // ═══════════════════════════════════════════════════════════════
 // NAVEGAÇÃO + INIT
 // ═══════════════════════════════════════════════════════════════
-document.querySelectorAll('.tab').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-    document.querySelectorAll('.tab-content').forEach(s => s.classList.remove('active'));
-    btn.classList.add('active');
-    const target = btn.dataset.tab;
-    document.getElementById('tab-' + target).classList.add('active');
-    if (target === 'ingredientes') Ingredientes.carregar();
-    if (target === 'relatorio') Relatorio.carregar();
-    if (target === 'fichas') Fichas.carregar();
-    if (target === 'custos') CustosFixos.carregar();
-    if (target === 'compras') Compras.carregar();
-    if (target === 'estoque') Estoque.carregar();
-    if (target === 'historico') Historico.init();
-    if (target === 'caixa') { Caixa.carregar(); } // Whats.carregarLog() desativado — WhatsApp é projeto futuro (bloco oculto no HTML)
-    if (target === 'auditoria') { Auditoria.carregar(); Backup.carregarInfo(); }
+document.querySelectorAll('.tab:not([data-screen])').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    if(Operacao.busy)return UI.toast('Aguarde o salvamento.','aviso');
+    if(!Studio.manager)return;
+    Studio.highlight(btn);
+    const target=btn.dataset.tab;
+    const loaders={ingredientes:Ingredientes,relatorio:Relatorio,fichas:Fichas,custos:CustosFixos,compras:Compras,estoque:Estoque,caixa:Caixa};
+    try{
+      if(target==='historico')await Historico.init();
+      else if(target==='auditoria')await Promise.all([Auditoria.carregar(),Backup.carregarInfo()]);
+      else await loaders[target].carregar();
+    }catch(e){UI.toast(e.erro||e.message||'Não foi possível carregar os dados.','erro');}
   });
 });
 document.querySelectorAll('.modal').forEach(m => {

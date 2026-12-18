@@ -68,12 +68,13 @@ function validarFicha(ficha) {
     } else if (!temPreco(ing)) {
       erros.push(`ERRO: Ingrediente "${ing.nome}" sem preço. Cálculo bloqueado — registre uma compra para definir o custo.`);
     }
-    if (!item.quantidade || item.quantidade <= 0) {
+    if (!Number.isFinite(item.quantidade) || item.quantidade <= 0 || !Number.isFinite(item.fator_correcao??1) || (item.fator_correcao??1)<1) {
       const nome = ing ? ing.nome : item.ingrediente_id;
       erros.push(`Quantidade inválida para "${nome}".`);
     }
   }
-  if (!ficha.preco_venda || ficha.preco_venda <= 0) {
+  if(!Number.isFinite(ficha.custo_embalagem??0)||ficha.custo_embalagem<0) erros.push('Custo de embalagem inválido.');
+  if (!Number.isFinite(ficha.preco_venda) || ficha.preco_venda <= 0) {
     erros.push('Preço de venda não definido (deve ser maior que zero).');
   }
   return erros;
@@ -128,7 +129,8 @@ function calcularCMV(ficha) {
     }
   }
 
-  const custo_total = arredondar(custo_total_insumos + custo_embalagem + custo_rateio);
+  const custo_total = arredondar(custo_total_insumos + custo_embalagem);
+  const custo_com_rateio = arredondar(custo_total + custo_rateio);
   const cmv_percentual = arredondar((custo_total / ficha.preco_venda) * 100, 2);
   const margem_bruta = arredondar(ficha.preco_venda - custo_total);
 
@@ -142,7 +144,7 @@ function calcularCMV(ficha) {
     custo_embalagem,
     custo_rateio,
     rateio_competencia,
-    custo_total,
+    custo_total, custo_com_rateio,
     preco_venda: arredondar(ficha.preco_venda),
     margem_bruta,
     cmv_percentual,
@@ -151,12 +153,10 @@ function calcularCMV(ficha) {
   };
 }
 
-// Faixas de referência (padrão Abrasel para hamburguerias e pizzarias)
+// Percentual isolado não determina lucro.
 function classificarCMV(pct) {
-  if (pct < 25) return { indicador: 'Atenção: CMV muito baixo (verifique qualidade)', classe: 'baixo' };
-  if (pct <= 33) return { indicador: 'CMV Saudável', classe: 'saudavel' };
-  if (pct <= 35) return { indicador: 'Limite — fique atento', classe: 'saudavel' };
-  return { indicador: 'Atenção: CMV Alto / Alerta de Prejuízo', classe: 'alerta' };
+  return pct>=100 ? {indicador:'Custo igual ou superior à venda',classe:'alerta'}
+    : {indicador:'Insumos e embalagem',classe:'saudavel'};
 }
 
 // Propaga novo custo para todas as fichas confirmadas que usam o ingrediente

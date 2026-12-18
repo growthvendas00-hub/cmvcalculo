@@ -1,0 +1,164 @@
+'use strict';
+// Jornada com banco descartável. As ações externas ficam sem envio.
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
+const {chromium}=require(process.env.STUDIO_PLAYWRIGHT||'playwright');
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-browser-'));process.env.CMV_DATA_DIR=dir;
+for(const key of ['VERCEL','KV_REST_API_URL','KV_REST_API_TOKEN','UPSTASH_REDIS_REST_URL','UPSTASH_REDIS_REST_TOKEN'])delete process.env[key];
+const app=require('../src/server');
+const out=process.env.STUDIO_SCREENSHOTS||path.join(dir,'screenshots');
+(async()=>{let server,browser;try{
+fs.mkdirSync(out,{recursive:true});
+server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));const url='http://127.0.0.1:'+server.address().port;
+browser=await chromium.launch({...(process.env.STUDIO_CHROME?{executablePath:process.env.STUDIO_CHROME}:{}),headless:true});
+const page=await browser.newPage({viewport:{width:1440,height:960},deviceScaleFactor:1});
+const errors=[];page.on('pageerror',e=>errors.push(e.message));
+await page.goto(url);await page.locator('#setup-senha').fill('teste-local-seguro');await page.locator('#setup-senha2').fill('teste-local-seguro');await page.locator('#gate-setup button').click();
+await page.getByRole('heading',{name:'Abrir turno'}).waitFor();
+page.setDefaultTimeout(7500);
+page.on('pageerror',e=>console.error('Erro de página',e));
+page.on('response',r=>{if(r.status()>=400)console.error('HTTP',r.status(),r.url());});
+page.on('dialog',d=>d.accept('Revisão de teste'));
+const loc=x=>page.locator(x),click=x=>loc(x).first().click(),fill=(x,v)=>loc(x).first().fill(v);
+const select=(x,v)=>loc(x).first().selectOption(v);
+const done=async()=>{await page.waitForFunction(()=>!Operacao.busy&&!document.querySelector('#ops-root[aria-busy]'));const error=loc('.op-inline-error');if(await error.count())throw Error(await error.first().textContent());};
+const nav=async id=>{
+  await done();
+  if(await loc('#menu-toggle').isVisible())await click('#menu-toggle');
+  await click('.tab[data-screen="'+id+'"],.tab[data-tab="'+id+'"]');
+  await done();
+};
+const form=async(type,fields={})=>{
+  const target='[data-form="'+type+'"] ';
+  for(const [key,v] of Object.entries(fields)){
+    const field=loc(target+'[name="'+key+'"]').first();
+    if(typeof v==='boolean')await field.setChecked(v);
+    else if(await field.evaluate(e=>e.tagName==='SELECT'))await field.selectOption(v);
+    else await field.fill(v);
+  }
+  await click(target+'button[type=submit]');await done();
+};
+const snap=async name=>{await page.waitForTimeout(220);await page.screenshot({path:path.join(out,name+'.png')});};
+const width=async w=>page.setViewportSize({width:w,height:900});
+await snap('studio-start');
+await click('[data-action="legacy:ingredientes"]');
+await click('[onclick="IngPadrao.abrirModal()"]');await click('#modal-padrao .modal-close');
+await click('[onclick="Ingredientes.abrirNovo()"]');
+await fill('#compra-nome','Blend artesanal');await fill('#compra-categoria','Carnes');
+await select('#compra-unidade','kg');await fill('#compra-quantidade','10');await fill('#compra-valor','300');
+await click('#form-compra button[type=submit]');
+await loc('#lista-ingredientes strong').first().waitFor();
+await click('#lista-ingredientes button:has-text("Editar")');
+await loc('#editar-ing-tem-emb').check();await fill('#editar-emb-nome','Saco');await fill('#editar-emb-conteudo','1000');
+await select('#editar-emb-unidade','g');await click('#form-editar-ing button[type=submit]');
+await loc('#modal-editar-ing').waitFor({state:'hidden'});
+await nav('estoque');await loc('#lista-estoque tr[data-id]').waitFor();
+await fill('#stock-search','zzz');assert.equal(await loc('#lista-estoque tr:visible').count(),0);
+await fill('#stock-search','Blend');await select('#stock-group','Carnes');await select('#stock-state','ok');
+await click('#lista-estoque button:has-text("Mínimo")');await fill('#minimo-quantidade','12');await select('#minimo-unidade','kg');
+await click('#form-minimo button[type=submit]');
+await page.waitForFunction(()=>Operacao.state.estoque.itens_abaixo_minimo===1);
+await select('#stock-state','baixo');await snap('studio-stock');
+await nav('fichas');await click('[onclick="UI.abrirModalFicha()"]');
+await fill('#ficha-nome','Smash');await fill('#ficha-preco','20');await fill('#ficha-embalagem','1');
+await click('#modal-ficha .btn-add');await select('.ing-select',{index:2});await fill('.ing-qtd','150');
+await click('#form-ficha [value=confirmar]');await loc('#modal-cmv').waitFor();await click('#modal-cmv .modal-close');
+await nav('cmv');await select('#sim select',{index:1});await fill('#sim [name=taxa]','15');await fill('#sim [name=imposto]','5');
+assert.match(await loc('#simulation').innerText(),/27,5%/);await snap('studio-calculator');
+await width(390);await snap('studio-calculator-mobile');await click('#menu-toggle');await snap('studio-nav');await click('#menu-close');await width(1360);
+await nav('hoje');await form('open',{fundo:'100'});
+const count=async (tipo,qty)=>{
+  await nav('estoque');await click('#inventory-actions [data-action="inventory:'+tipo+'"]');await done();
+  const fields=loc('[data-form=sheet] [name=valor]');assert.equal(await fields.count(),qty.length);
+  for(const [n,q] of qty.entries())await fields.nth(n).fill(q);
+  await click('[data-action=publish]');await done();await loc('[data-action=rectify]').waitFor();
+};
+await count('abertura',['10']);
+await nav('receber');
+const receive='[data-form=receive] ';
+await select(receive+'[name=ingrediente_id]',{index:1});
+assert.deepEqual(await loc(receive+'[name=unidade] option').evaluateAll(a=>a.map(e=>e.value)),['emb','kg','g']);
+await form('receive',{quantidade:'1',unidade:'emb',valor:'30',fornecedor:'Frigorífico',documento:'NF 123',pago:true,conta:'pix'});
+await form('return',{referencia:{index:1},quantidade:'500',unidade:'g',motivo:'Avaria',conta_reembolso:'pix'});
+await click('#quick-add summary');await form('quick',{nome:'Caixa kraft',categoria:'Descartáveis',unidade_base:'un',pacote:'Fardo',conteudo:'50'});
+assert.deepEqual(await loc(receive+'[name=unidade] option').evaluateAll(a=>a.map(e=>e.value)),['emb','un']);
+await snap('studio-receive');await count('abertura',['0']);await nav('receber');
+await form('receive',{ingrediente_id:{label:'Caixa kraft'},quantidade:'1',unidade:'emb',valor:'50',fornecedor:'Papel',documento:'04'});
+await nav('estoque');await click('#lista-estoque button:has-text("Baixa")');
+await form('exception',{tipo:'perda',quantidade:'100',unidade:'g',motivo:'Quebra'});
+await nav('mix');await fill('[data-form=mix] input[inputmode=numeric]','10');await form('mix',{completo:true});
+await count('contagem',['8,9','50']);
+await nav('financeiro');await form('delivery',{nome:'José',corridas:'5',por_corrida:'4'});
+await select('[data-form=expense] [name=categoria]','__criar__');await done();
+assert.equal(await loc('[data-form=expense] [name=categoria]').inputValue(),'Revisão de teste');
+await form('expense',{nome:'Motobag',categoria:'Outros',valor:'12'});
+await form('cash',{tipo:'pagamento',origem:'dinheiro',referencia:{index:1},valor:'1',motivo:'Parcial'});
+await form('cash',{tipo:'suprimento',destino:'dinheiro',valor:'2',motivo:'Troco'});
+await form('config',{canal:'Balcão',categoria:'Logística'});
+await loc('[data-channel="Balcão"]').waitFor({state:'attached'});
+await nav('fechar');await form('review',{estoque_completo:true});
+await nav('mix');await snap('studio-mix');
+assert.equal(await page.evaluate(()=>Operacao.state.resultado.medido),4800);
+assert.equal(await page.evaluate(()=>Operacao.state.resultado.mix.insumos),4500);
+const daily=await page.evaluate(()=>API.get('/estoque/consumo?data='+Operacao.date()));
+assert.equal(daily.valor_total,48,'Devolução não é consumo');
+await nav('relatorios');
+const timing=await page.evaluate(()=>{
+  const start=performance.now();
+  document.querySelector('[data-screen=usuarios]').click();
+  return {ms:performance.now()-start,heading:document.querySelector('#ops-root h2').textContent};
+});
+assert.equal(timing.heading,'Equipe');console.log('Resultados → Equipe, atualização síncrona do DOM (ms)',timing.ms);
+await nav('usuarios');await form('user',{nome:'Turno teste',role:'fechador',senha:'teste-local-unico'});await click('#op-users [data-action^=disable]');await done();
+await loc('#op-users :text("Desativado")').waitFor();
+const tabs=await loc('.tab').evaluateAll(a=>a.map(e=>e.dataset.screen||e.dataset.tab));
+const inventory=new Set(), exercised=new Set();
+for(const w of [1360,390]){
+  await width(w);
+  for(const tab of tabs){
+    await nav(tab);await page.waitForTimeout(160);
+    const audit=await page.evaluate(()=>{
+      const section=document.querySelector('.tab-content.active');
+      const closed=[...section.querySelectorAll('details:not([open])')];
+      for(const d of closed)d.open=true;
+      const controls=[...section.querySelectorAll('button,input,summary,select')].filter(e=>e.getClientRects().length&&!e.disabled);
+      const invalid=controls.filter(e=>e.tagName==='BUTTON'&&!e.form&&!e.onclick&&!e.dataset.action).map(e=>e.outerHTML.slice(0,140));
+      const checked=[];
+      for(const e of document.querySelectorAll('[onclick],[oninput],[onchange],[onsubmit]')){
+        for(const attr of ['onclick','oninput','onchange','onsubmit']){
+          const code=e.getAttribute(attr);if(!code)continue;
+          const fn=code.match(/^([A-Z]\w*\.\w+)\(/)?.[1];
+          if(fn&&typeof (0,eval)(fn)!=='function')invalid.push(fn);
+        }
+      }
+      // Exercita hit testing sem enviar WhatsApp, restaurar backup nem apagar dados.
+      for(const e of controls){
+        if(e.tagName==='BUTTON'||e.tagName==='SUMMARY'){
+          e.scrollIntoView({block:'center',behavior:'instant'});
+          const r=e.getBoundingClientRect(),top=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+          if(!e.contains(top))invalid.push('Obstruído: '+e.textContent.slice(0,50));
+        }
+        if(e.tagName==='SELECT'&&e.options.length){
+          const initial=e.value;
+          for(const option of e.options){
+            if(option.disabled)continue;
+            e.value=option.value;
+            if(e.value!==option.value)invalid.push(e.name||e.id);
+            checked.push((e.name||e.id)+':'+option.value);
+          }
+          e.value=initial;
+        }
+      }
+      for(const d of closed)d.open=false;
+      window.scrollTo({top:0,behavior:'instant'});
+      return {overflow:document.documentElement.scrollWidth>innerWidth,checked,controls:controls.map(e=>e.id||e.dataset.action||e.getAttribute('onclick')||e.name||e.textContent.trim().slice(0,32)),invalid};
+    });
+    if(audit.overflow||audit.invalid.length)errors.push([w,tab,audit.invalid,audit.overflow]);
+    audit.controls.forEach(x=>inventory.add(tab+':'+x));
+    audit.checked.forEach(x=>exercised.add(tab+':'+x));
+    if(w===390&&['estoque','receber','hoje','fichas'].includes(tab))await snap('studio-'+tab+'-mobile');
+  }
+}
+console.log(tabs.length,'telas em duas larguras,',inventory.size,'controles visíveis únicos,',exercised.size,'opções testadas.');
+assert.equal(errors.length,0,JSON.stringify(errors));
+console.log('OK: compra, edição, mínimo, filtros, ficha, CMV, abertura, recebimento, devolução, novo pacote, perda, mix, contagem final, despesas, caixa, canal e equipe.');
+}finally{if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));fs.rmSync(dir,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exitCode=1});

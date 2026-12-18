@@ -33,44 +33,52 @@ const Operacao = {
     if(id)sessionStorage.removeItem('ops-key:'+fingerprint);return result;
   },
   async load(screen=this.screen) {
+    const version=this.version=(this.version||0)+1;
     this.screen=screen;
     const root=document.getElementById('ops-root'); if(!root)return;
     root.setAttribute('aria-busy','true');
     try {
-      this.state=await this.request('GET','/operacao/');
-      this.ingredients=await this.request('GET','/ingredientes');
-      this.ingredients=Array.isArray(this.ingredients)?this.ingredients:[];
+      const state=await this.request('GET','/operacao/');
+      if(this.version!==version)return;
+      this.state=state;this.ingredients=state.ingredientes;this.stale=false;this.loadedAt=Date.now();
       const actor=this.state.ator;
-      document.getElementById('op-user').textContent=actor.nome+' · '+actor.role;
+      Status.set(true);
+      Studio.sync();
+      document.getElementById('op-user').textContent=actor.nome.toLowerCase()===actor.role?actor.nome:actor.nome+' · '+actor.role;
       document.querySelectorAll('[data-gestor]').forEach(el=>el.hidden=actor.role!=='gestor');
       document.querySelectorAll('[data-fechador]').forEach(el=>el.hidden=actor.role==='cozinha');
       document.getElementById('btn-senha').hidden=actor.role!=='gestor';
       if(actor.role==='cozinha'&&!['hoje','folhas'].includes(this.screen))this.screen='hoje';
       this.render();
-    }catch(e){ root.innerHTML='<div class="op-notice error" role="alert">'+this.escape(e.message)+'</div>'+this.button('Tentar novamente','reload'); }
-    finally{root.removeAttribute('aria-busy');}
+    }catch(e){ if(this.version!==version)return;this.stale=true;root.innerHTML='<div class="op-notice error" role="alert">'+this.escape(e.message)+'</div>'+this.button('Tentar novamente','reload'); }
+    finally{if(this.version===version)root.removeAttribute('aria-busy');}
   },
   go(screen) {
     this.screen=screen;this.sheet=null;this.model=null;
-    const legacy=document.getElementById('op-legacy-menu');if(legacy)legacy.value='';
-    window.scrollTo({top:0,behavior:'instant'});
-    document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.tab==='operacao'&&t.dataset.screen===screen));
-    document.querySelectorAll('.tab-content').forEach(t=>t.classList.toggle('active',t.id==='tab-operacao'));
-    this.load(screen);
+    const target=document.querySelector('.tab[data-screen="'+screen+'"]');
+    Studio.highlight(target);
+    if(this.state&&!this.stale&&Date.now()-this.loadedAt<60000)this.render();
+    else{
+      document.querySelector('#ops-root').innerHTML='<h2>'+this.escape(target.querySelector('span').textContent)+'</h2><p>Atualizando dados…</p>';
+      return this.load(screen);
+    }
   },
   render() {
     const {turno:t,ator,resultado:r}=this.state;
-    const heading={hoje:'Hoje',folhas:'Folhas operacionais',receber:'Compras e recebimentos',financeiro:'Financeiro',fechar:'Fechamento',relatorios:'Resultados e histórico',usuarios:'Equipe'}[this.screen];
+    const heading={cmv:'Calculadora de CMV',mix:'Real × teórico',hoje:'Hoje',folhas:'Folhas operacionais',receber:'Compras e recebimentos',financeiro:'Financeiro',fechar:'Fechamento',relatorios:'Resultados e histórico',usuarios:'Equipe'}[this.screen];
     let content='<div class="op-page-heading"><div><div class="op-kicker">STUDIOBURGUER / '+this.escape(heading||'Operação').toUpperCase()+'</div><h2>'+this.escape(heading)+'</h2><p>'+ (t?this.fmtDate(t.data)+' · '+this.escape(t.nome)+' · '+(t.status==='aberto'?'Em andamento':'Publicado'):'Organize o expediente em um turno.')+'</p></div>'+(t?'<span class="op-status '+(t.status==='aberto'?'live':'done')+'"><i></i>'+ (t.status==='aberto'?'Turno aberto':'Turno encerrado')+'</span>':'')+'</div>';
-    if(this.screen==='usuarios') content+=this.users();
+    if(this.screen==='cmv')content+=Studio.calculator();
+    else if(this.screen==='mix')content+=Studio.mix();
+    else if(this.screen==='usuarios') content+=this.users();
     else if(this.screen==='relatorios') content+=this.reports();
-    else if(this.screen==='folhas') content+=this.sheets();
-    else if(this.screen==='hoje')content+=this.home();
+    else if(this.screen==='folhas') content+=(!this.model&&!this.sheet&&ator.role!=='cozinha'?Studio.inventoryBar():'')+this.sheets();
+    else if(this.screen==='hoje')content+=Studio.home()+this.home();
     else if(!t||t.status!=='aberto')content+=this.panel('Turno necessário','<p class="op-muted">Abra um turno para registrar novos fatos.</p>'+this.button('Ir para Hoje','go:hoje'));
     else if(this.screen==='receber')content+=this.receiving();
     else if(this.screen==='financeiro')content+=this.financial();
     else if(this.screen==='fechar')content+=this.closing();
     document.getElementById('ops-root').innerHTML=content;
+    Studio.hydrate();
     if(this.screen==='usuarios')this.loadUsers();
   },
   home() {
@@ -81,11 +89,15 @@ const Operacao = {
     return (r?this.metrics(r):'')+'<div class="op-work"><div><h3>Ações do turno</h3><div class="op-task-list">'+tasks.map(([name,desc,target])=>'<button type="button" class="op-task" data-action="go:'+target+'"><span><strong>'+name+'</strong><small>'+desc+'</small></span><b>›</b></button>').join('')+'</div></div><div><h3>Pendências '+(r?'('+r.pending.length+')':'')+'</h3>'+this.pending(r)+'</div></div>';
   },
   metrics(r) {
-    const entries=[['Receita informada',r.bruto],['CMV '+(r.complete?'medido':'parcial/estimado'),r.cmv??r.medido],['Margem de contribuição',r.margem],[r.pending?.length?'Resultado operacional parcial':'Resultado operacional',r.operacional]];
+    const entries=[['Receita informada',r.bruto],[r.complete?'CMV medido':r.cmv==null?'CMV pendente':'CMV estimado',r.cmv],['Margem de contribuição',r.margem],[r.pending?.length?'Resultado operacional parcial':'Resultado operacional',r.operacional]];
     return '<div class="op-metrics">'+entries.map(([name,value])=>'<div><span>'+this.escape(name)+'</span><strong class="'+(value<0?'op-neg':'')+'">'+this.money(value)+'</strong></div>').join('')+'</div>';
   },
   pending(r) {
-    return r?.pending?.length?'<ul class="op-pending">'+r.pending.map(s=>'<li><i></i>'+this.escape(s)+'</li>').join('')+'</ul>':'<p class="op-muted">Nenhuma pendência financeira identificada nesta visão.</p>';
+    if(!r)return '<p class="op-muted">Acompanhe as folhas do turno na área da cozinha.</p>';
+    return r.pending.length?'<ul class="op-pending">'+r.pending.map(s=>{
+      const dest=/^(Vendas|Taxa|Dinheiro em trânsito)/.test(s)?'financeiro':/^(Folha|Cobertura|Movimento|Sobra)/.test(s)?'folhas':'fechar';
+      return '<li><i></i>'+(dest===this.screen?this.escape(s):'<button data-action="go:'+dest+'">'+this.escape(s)+' <b>→</b></button>')+'</li>';
+    }).join('')+'</ul>':'<p class="op-muted">Nenhuma pendência financeira identificada nesta visão.</p>';
   },
   sheets() {
     const {turno:t,modelos,folhas,ator}=this.state;
@@ -135,7 +147,8 @@ const Operacao = {
     const t=this.state.turno;
     const itemOptions=[['','Selecione'],...this.ingredients.filter(i=>!i.receita).map(i=>[i.id,i.nome])];
     const unitOptions=['un','kg','g','L','ml',['emb','Embalagem']];
-    return this.panel('Novo recebimento',this.form('receive','<div class="op-grid three">'+this.select('ingrediente_id','Ingrediente / embalagem',itemOptions)+this.input('quantidade','Quantidade','','inputmode="decimal" required')+this.select('unidade','Unidade',unitOptions)+this.input('valor','Valor total (R$)','','inputmode="decimal" required')+this.input('fornecedor','Fornecedor','','required')+this.input('documento','Nota / referência','','required')+this.select('conta','Conta se pago',[['dinheiro','Dinheiro'],['banco','Banco'],['pix','Pix']])+'<label class="op-check"><input type="checkbox" name="pago"> Pago no recebimento</label></div>','Registrar recebimento'),'A compra entra no estoque e gera uma obrigação. Se paga, a obrigação é baixada no mesmo lançamento.')+this.panel('Recebimentos neste turno',this.table(t.despesas.filter(e=>e.tipo==='compra'),[['nome','Item'],['fornecedor','Fornecedor'],['documento','Referência'],['valor','Valor','money']]))+this.panel('Devolução a fornecedor',this.form('return','<div class="op-grid three">'+this.select('referencia','Compra',[['','Selecione'],...t.despesas.filter(e=>e.tipo==='compra').map(e=>[e.id,e.nome])])+this.input('quantidade','Quantidade','','inputmode="decimal" required')+this.select('unidade','Unidade',unitOptions)+this.input('motivo','Motivo','','required')+this.select('conta_reembolso','Conta do reembolso (se pago)',[['','Não se aplica'],'dinheiro','pix','banco'])+'</div>','Registrar devolução'));
+    const quick=Studio.manager?'<details class="op-panel" id="quick-add" '+(itemOptions.length===1?'open':'')+'><summary>+ Cadastrar item ou embalagem</summary>'+this.form('quick','<div class="op-grid three">'+this.input('nome','Nome do item','','required')+this.input('categoria','Categoria','','list="stock-categories" placeholder="Escolha ou digite"')+this.select('unidade_base','Como o item será usado?',[['g','Peso · kg ou g'],['ml','Volume · L ou ml'],['un','Unidades']])+this.input('pacote','Nome do pacote (opcional)','','placeholder="Fardo, saco, caixa…"')+this.input('conteudo','Conteúdo por pacote em g, ml ou un','','inputmode="decimal"')+'</div>','Cadastrar e selecionar')+'</details>':'';
+    return quick+this.panel('Novo recebimento',this.form('receive','<p class="receive-hint op-muted"></p><div class="op-grid three">'+this.select('ingrediente_id','Ingrediente / embalagem',itemOptions)+this.input('quantidade','Quantidade','','inputmode="decimal" required')+this.select('unidade','Unidade',unitOptions)+this.input('valor','Valor total (R$)','','inputmode="decimal" required')+this.input('fornecedor','Fornecedor','','required list="purchase-suppliers"')+'<datalist id="purchase-suppliers">'+(this.state.fornecedores||[]).map(n=>'<option value="'+this.escape(n)+'"></option>').join('')+'</datalist>'+this.input('documento','Nota / referência','','required')+this.select('conta','Conta se pago',[['dinheiro','Dinheiro'],['banco','Banco'],['pix','Pix']])+'<label class="op-check"><input type="checkbox" name="pago"> Pago no recebimento</label></div>','Registrar recebimento'),'A compra entra no estoque e gera uma obrigação. Se paga, a obrigação é baixada no mesmo lançamento.')+this.panel('Recebimentos neste turno',this.table(t.despesas.filter(e=>e.tipo==='compra'),[['nome','Item'],['fornecedor','Fornecedor'],['documento','Referência'],['valor','Valor','money']]))+this.panel('Devolução a fornecedor',this.form('return','<div class="op-grid three">'+this.select('referencia','Compra',[['','Selecione'],...t.despesas.filter(e=>e.tipo==='compra').map(e=>[e.id,e.nome+' · '+e.documento+' · '+this.money(e.valor)])])+this.input('quantidade','Quantidade','','inputmode="decimal" required')+this.select('unidade','Unidade',unitOptions)+this.input('motivo','Motivo','','required')+this.select('conta_reembolso','Conta do reembolso (se pago)',[['','Não se aplica'],'dinheiro','pix','banco'])+'</div>','Registrar devolução'));
   },
   financial() {
     const {turno:t,resultado:r,canais,categorias}=this.state;
@@ -176,7 +189,7 @@ const Operacao = {
   },
   summary(r) {
     const rows=[['Receita bruta',r.bruto],['Receita líquida',r.liquido],['CMV medido',r.medido],['Consumo registrado fora da cobertura',r.consumo_registrado],['Estimativa adicional',r.estimativa],['CMV total',r.cmv],['Perdas registradas (já no CMV)',r.loss],['Taxas (já nos variáveis)',r.fees],['Entregadores (já nos variáveis)',r.deliveryCost],['Custos variáveis',r.variaveis],['Margem de contribuição',r.margem],['Fixos apropriados',r.fixos],['Resultado operacional',r.operacional],['Resultado final estimado',r.final],['Caixa esperado',r.drawer],['Caixa contado',r.contado],['Diferença',r.diff],['Fluxo de caixa do turno',r.flow],['Recebido (incl. em trânsito)',r.received],['Recebíveis',r.receber],['Obrigações em aberto',r.pagar]];
-    return this.panel('Composição do resultado','<p class="op-muted">Cobertura física: '+r.coverage.count+' de '+r.coverage.total+' itens. '+(r.complete?'Contagem de abertura e final disponíveis.':'CMV integral ainda não medido.')+'</p><dl class="op-ledger">'+rows.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+this.money(v)+'</dd></div>').join('')+'</dl><details><summary>Registros de consumo</summary>'+this.table(r.sources,[['nome','Item'],['tipo','Tipo'],['valor','Valor','money']])+'</details><details><summary>Registros financeiros</summary><h4>Vendas</h4>'+this.table(Object.entries(r.composition.vendas).map(([canal,v])=>({canal,...v})),[['canal','Canal'],['status','Estado'],['fonte','Fonte'],['bruto','Bruto','money'],['taxa','Taxa','money']])+'<h4>Despesas</h4>'+this.table(r.composition.despesas,[['nome','Descrição'],['valor','Valor','money']])+'<h4>Entregadores</h4>'+this.table(r.composition.entregas,[['nome','Nome'],['valor','Valor','money']])+'</details>');
+    return Studio.compare(r)+this.panel('Composição do resultado','<p class="op-muted">Cobertura física: '+r.coverage.count+' de '+r.coverage.total+' itens. '+(r.complete?'Contagem de abertura e final disponíveis.':'CMV integral ainda não medido.')+'</p><dl class="op-ledger">'+rows.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+this.money(v)+'</dd></div>').join('')+'</dl><details><summary>Registros de consumo</summary>'+this.table(r.sources,[['nome','Item'],['tipo','Tipo'],['valor','Valor','money']])+'</details><details><summary>Registros financeiros</summary><h4>Vendas</h4>'+this.table(Object.entries(r.composition.vendas).map(([canal,v])=>({canal,...v})),[['canal','Canal'],['status','Estado'],['fonte','Fonte'],['bruto','Bruto','money'],['taxa','Taxa','money']])+'<h4>Despesas</h4>'+this.table(r.composition.despesas,[['nome','Descrição'],['valor','Valor','money']])+'<h4>Entregadores</h4>'+this.table(r.composition.entregas,[['nome','Nome'],['valor','Valor','money']])+'</details>');
   },
   reports() {
     const {historico=[],turno:t,ator,auditoria=[]}=this.state;
@@ -212,14 +225,14 @@ const Operacao = {
       (t?.status==='publicado'&&ator.role==='gestor'?this.form('reopen',this.input('motivo','Motivo da reabertura','','required'),'Reabrir último turno'):'')+(ator.role==='gestor'?this.panel('Trilha operacional',this.table(auditoria.map(a=>({...a,at:new Date(a.at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})})),[['at','Data e hora'],['nome','Responsável'],['action','Ação'],['target','Referência']])):'');
   },
   users() { return this.panel('Equipe',this.form('user','<div class="op-grid three">'+this.input('nome','Nome','','required')+this.select('role','Função',[['cozinha','Cozinha'],['fechador','Fechador']])+this.input('senha','Senha','','type="password" minlength="8" required autocomplete="new-password"')+'</div>','Criar acesso')+'<div id="op-users"></div>'); },
-  async loadUsers(){try{const u=await this.request('GET','/auth/usuarios');document.getElementById('op-users').innerHTML=u.map(x=>'<div class="op-list-row"><span>'+this.escape(x.nome)+' · '+this.escape(x.role)+'</span>'+(x.ativo?this.button('Desativar','disable:'+x.id,true):'<span>Desativado</span>')+'</div>').join('');}catch(e){UI.toast(e.message,'erro');}},
+  async loadUsers(){try{const u=await this.request('GET','/auth/usuarios');const box=document.getElementById('op-users');if(!box)return;box.innerHTML=u.map(x=>'<div class="op-list-row"><span>'+this.escape(x.nome)+' · '+this.escape(x.role)+'</span>'+(x.ativo?this.button('Desativar','disable:'+x.id,true):'<span>Desativado</span>')+'</div>').join('');}catch(e){UI.toast(e.message,'erro');}},
   read(form) {
     const result=Object.fromEntries(new FormData(form));for(const box of form.querySelectorAll('input[type=checkbox]'))result[box.name]=box.checked;return result;
   },
   readSheet(form) {
     const values={};for(const line of form.querySelectorAll('[data-line]')){
       const fields=Object.fromEntries([...line.querySelectorAll('input,select')].map(e=>[e.name,e.value]));
-      if(fields.status==='pendente'&&fields.valor!=='')fields.status='confirmado';
+
       values[line.dataset.line]=fields;
     }return values;
   },
@@ -234,11 +247,16 @@ const Operacao = {
   async action(action,button) {
     const [kind,id]=action.split(':'); const t=this.state?.turno;
     if(kind==='go')return this.go(id);
+    if(kind==='legacy')return Studio.legacy(id);
+    if(kind==='inventory')return Studio.inventory(id);
+    if(kind==='restock')return Studio.active?Studio.routeStock(id,'entrada'):Studio.legacy('estoque');
+    if(kind==='new-recipe') {Studio.legacy('fichas');return UI.abrirModalFicha();}
+    if(kind==='clear-calc'){Studio.product='';return this.render();}
     if(kind==='reload')return this.load();
     if(kind==='reset'){this.model=null;this.sheet=null;return this.render();}
     if(kind==='model'){this.model=id==='new'?{}:this.state.modelos.find(m=>m.id===id);return this.render();}
     if(kind==='sheet'){this.sheet=this.state.folhas.find(f=>f.id===id);return this.render();}
-    if(kind==='add-row'){const list=document.getElementById('model-lines');list.insertAdjacentHTML('beforeend',this.modelRow({},list.children.length));return;}
+    if(kind==='add-row'){const list=document.getElementById('model-lines');list.insertAdjacentHTML('beforeend',this.modelRow({},list.children.length));Studio.units(list.lastElementChild);return;}
     if(['remove-row','up-row','down-row'].includes(kind)){
       const row=button.closest('.op-model-row'),parent=row.parentElement;
       if(kind==='remove-row')row.remove();else if(kind==='up-row'&&row.previousElementSibling)parent.insertBefore(row,row.previousElementSibling);else if(kind==='down-row'&&row.nextElementSibling)parent.insertBefore(row.nextElementSibling,row);
@@ -255,7 +273,21 @@ const Operacao = {
     const type=form.dataset.form,body=this.read(form),base='/operacao/turnos/'+this.state.turno?.id;
     let path,method='POST';
     if(type==='sheet')return this.saveSheet();
-    if(type==='model'){
+    if(type==='quick'){
+      const created=await this.request('POST','/ingredientes/pendente',body);
+      const form=document.querySelector('[data-form=receive]');
+      this.ingredients.push(created.ingrediente);this.stale=true;
+      form.elements.ingrediente_id.add(new Option(created.ingrediente.nome,created.ingrediente.id,true,true));
+      Studio.units(form,true);document.querySelector('#quick-add').open=false;
+      document.querySelector('[data-form=quick]').reset();form.elements.quantidade.focus();
+      UI.toast('Item cadastrado. Registre o recebimento para dar entrada.');return;
+    }
+    if(type==='mix'){
+      path=base+'/mix';method='PUT';
+      body.itens=this.state.fichas.filter(f=>body['mix-'+f.id]&&body['mix-'+f.id]!=='0').map(f=>({id:f.id,qtd:body['mix-'+f.id]}));
+      body.versao=this.state.turno.mix?.versao||0;
+      if(!body.itens.length&&!confirm('Salvar sem produtos vendidos neste turno?'))return;
+    }else if(type==='model'){
       body.nome=form.querySelector('.op-grid [name=nome]').value;
       body.linhas=[...form.querySelectorAll('.op-model-row')].map(row=>Object.fromEntries([...row.querySelectorAll('input,select')].map(e=>[e.name,e.value])));
       path='/operacao/modelos'+(this.model.id?'/'+this.model.id:'');method=this.model.id?'PUT':'POST';
@@ -277,25 +309,28 @@ const Operacao = {
     else return;
     await this.request(method,path,body);
     this.model=null;this.sheet=null;
-    if(type==='close')return this.go('relatorios');
+    if(type==='close'){this.stale=true;return this.go('relatorios');}
     await this.load();UI.toast('Registro salvo.');
   },
   async execute(fn,element) {
+    if(this.busy)return;
+    const navigation=/^(go|legacy|new-recipe|clear-calc|restock)(:|$)/.test(element?.dataset.action||'');
+    this.busy=!navigation;
     element?.closest('form')?.querySelector('.op-inline-error')?.remove();
     element?.setAttribute('disabled','');
     try{await fn();}catch(e){UI.toast(e.message||'Não foi possível concluir.','erro');const form=element?.closest('form');if(form){let box=form.querySelector('.op-inline-error');if(!box){box=document.createElement('p');box.className='op-inline-error';box.setAttribute('role','alert');form.append(box);}box.textContent=e.message;}}
-    finally{element?.removeAttribute('disabled');}
+    finally{if(!navigation)this.busy=false;element?.removeAttribute('disabled');}
   }
 };
 document.addEventListener('click',e=>{
-  const nav=e.target.closest('[data-screen]');if(nav){Operacao.go(nav.dataset.screen);return;}
-  const btn=e.target.closest('#ops-root [data-action]');if(btn){e.preventDefault();Operacao.execute(()=>Operacao.action(btn.dataset.action,btn),btn);}
+  const nav=e.target.closest('[data-screen]');if(nav){if(Operacao.busy)return UI.toast('Aguarde o salvamento.','aviso');Operacao.go(nav.dataset.screen);return;}
+  const btn=e.target.closest('#ops-root [data-action],#inventory-actions [data-action]');if(btn){e.preventDefault();Operacao.execute(()=>Operacao.action(btn.dataset.action,btn),btn);}
 });
 document.addEventListener('submit',e=>{const form=e.target.closest('#ops-root form[data-form]');if(form){e.preventDefault();Operacao.execute(()=>Operacao.submit(form),e.submitter);}});
 document.addEventListener('input',e=>{
   const f=e.target.closest('[data-form=sheet]');if(!f||!Operacao.sheet||Operacao.sheet.status!=='rascunho')return;
   const row=e.target.closest('[data-line]');if(e.target.name==='valor'&&e.target.value!==''){
-    row.querySelector('[name=status]').value='confirmado';
+    if(row.querySelector('[name=status]').value==='pendente')row.querySelector('[name=status]').value='confirmado';
     const line=Operacao.sheet.modelo.linhas.find(l=>l.id===row.dataset.line),ing=Operacao.ingredients.find(i=>i.id===line?.ingrediente_id);
     if(ing&&['abertura','contagem'].includes(line.tipo)){
       const factor=line.unidade==='emb'?conteudoBaseEmb(line.embalagem):(UNIDADES[line.unidade]?.fator||1),value=Number(e.target.value.replace(',','.'));
@@ -305,7 +340,7 @@ document.addEventListener('input',e=>{
   }
   try{localStorage.setItem(Operacao.draftKey(Operacao.sheet),JSON.stringify(Operacao.readSheet(f)));}catch{}
 });
-document.addEventListener('change',e=>{if(e.target.name==='status'&&e.target.closest('[data-form=channel]'))e.target.closest('form').querySelector('.op-channel-values').hidden=e.target.value!=='confirmado';if(e.target.id==='op-report-period'){Operacao.reportFilter=e.target.value;Operacao.render();}if(e.target.id==='op-legacy-menu'&&e.target.value){const tab=document.querySelector('.legacy-tab-buttons [data-tab="'+e.target.value+'"]');if(tab){window.scrollTo({top:0,behavior:'instant'});tab.hidden=false;tab.click();}}});
+document.addEventListener('change',e=>{if(e.target.name==='status'&&e.target.closest('[data-form=channel]'))e.target.closest('form').querySelector('.op-channel-values').hidden=e.target.value!=='confirmado';if(e.target.id==='op-report-period'){Operacao.reportFilter=e.target.value;Operacao.render();}});
 document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&e.target.closest('[data-form=sheet]')&&e.target.matches('input')){e.preventDefault();const fields=[...document.querySelectorAll('[data-form=sheet] input[name=valor]')];const index=fields.indexOf(e.target);if(index>=0)fields[index+1]?.focus();}
 });

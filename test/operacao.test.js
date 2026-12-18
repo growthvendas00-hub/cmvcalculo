@@ -224,3 +224,48 @@ test('compra paga e devolução com reembolso não alteram despesa variável',as
   assert.equal(after.drawer,before.drawer-200);assert.equal(after.variaveis,before.variaveis);
   assert.equal(after.payables.find(p=>p.id===bought.body.id).saldo,0);
 });
+
+test('simulador mantém rateio e comissão fora do CMV e verifica preço mínimo',()=>{
+  const {simular}=require('../public/js/custos');
+  const body={preco:2200,desconto:200,insumos:450,embalagem:100,extras:100,fixos:200,taxa:1500,imposto:500,meta:3000,margem:2500,unidades:10};
+  const v=simular(body);
+  assert.equal(v.cmv,550);assert.equal(v.percentual,27.5);
+  assert.equal(v.contribuicao,950);assert.equal(v.projecao,7500);assert.equal(v.precoCMV,2034);
+  assert.equal(simular({...body,margem:8000}).precoMargem,null);
+  assert.throws(()=>simular({...body,desconto:2200}));
+  assert.throws(()=>simular({...body,unidades:0.5}));
+});
+test('mix preserva a ficha original, evita baixa dupla e rejeita versão vencida',async()=>{
+  await tx.run(()=>{
+    storage.salvarOperacao({});
+    seed();
+    const f={id:'ficha-mix',nome:'Smash',status:'confirmado',preco_venda:20,custo_embalagem:1,incluir_rateio:true,ingredientes:[{ingrediente_id:'pao',quantidade:1},{ingrediente_id:'carne',quantidade:150}]};
+    storage.salvarFicha(f);
+    const t=op.open({nome:'Mix',data:day,fundo:0},manager);
+    const body={versao:0,itens:[{id:f.id,qtd:'5'}],completo:true};
+    assert.throws(()=>op.mix(body,kitchen,t.id));
+    assert.throws(()=>op.mix({...body,itens:[...body.itens,...body.itens]},manager,t.id));
+    const n=storage.listarMovimentos().length;
+    const mix=op.mix(body,manager,t.id);
+    assert.equal(mix.insumos,2500);assert.equal(mix.embalagem,500);
+    assert.equal(mix.itens[0].componentes[1].consumo,750);
+    assert.throws(()=>op.mix(body,manager,t.id));
+    storage.salvarIngrediente({...storage.buscarIngredientePorId('pao'),custo_base:4});
+    const result=op.overview(manager).resultado;
+    assert.equal(result.bruto,0);assert.equal(result.mix.insumos,2500);
+    assert.equal(storage.listarMovimentos().length,n);assert.equal(result.complete,false);
+  });
+});
+test('inventário avulso reaproveita rascunho e exige confirmação antes de movimentar',async()=>{
+  await tx.run(()=>{
+    storage.salvarOperacao({});seed();
+    const t=op.open({nome:'Inventário',data:day,fundo:0},manager);
+    const body={tipo:'abertura'},n=storage.listarMovimentos().length;
+    const f=op.inventory(body,manager,t.id);
+    assert.equal(op.inventory(body,manager,t.id).id,f.id);
+    assert.equal(storage.listarMovimentos().length,n);
+    assert.throws(()=>op.publishSheet(f.id,{versao:0},manager));
+    assert.throws(()=>op.inventory(body,kitchen,t.id));
+    assert.throws(()=>op.inventory({tipo:'producao',item:'pao'},manager,t.id));
+  });
+});
