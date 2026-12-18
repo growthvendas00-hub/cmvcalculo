@@ -37,9 +37,10 @@ function verificarSenha(senha) {
 }
 
 // Define/atualiza a senha. Gera o segredo de sessão na primeira vez.
-function definirSenha(senha) {
+function definirSenha(senha,nome) {
   const s = storage.lerSettings();
   const { hash, salt } = hashSenha(senha);
+  if(nome) s.nome_gestor=String(nome).trim().slice(0,80);
   s.senha_hash = hash;
   s.senha_salt = salt;
   if (!s.auth_secret) s.auth_secret = crypto.randomBytes(32).toString('hex');
@@ -69,15 +70,15 @@ function assinar(payloadStr, seg) {
   return b64url(crypto.createHmac('sha256', seg).update(payloadStr).digest());
 }
 
-function criarToken() {
+function criarToken(actor = { id: "gestor", nome: "Gestor", role: "gestor" }) {
   const seg = segredo();
   if (!seg) return null;
-  const payload = JSON.stringify({ v: 1, iat: Date.now(), exp: Date.now() + SESSAO_DURACAO_MS });
+  const payload = JSON.stringify({ v: 2, sub: actor.id, iat: Date.now(), exp: Date.now() + SESSAO_DURACAO_MS });
   const corpo = b64url(payload);
   return corpo + '.' + assinar(payload, seg);
 }
 
-function tokenValido(token) {
+function payloadValido(token) {
   if (!token || typeof token !== 'string' || !token.includes('.')) return false;
   const seg = segredo();
   if (!seg) return false;
@@ -92,7 +93,7 @@ function tokenValido(token) {
   } catch { return false; }
   try {
     const p = JSON.parse(payloadStr);
-    return typeof p.exp === 'number' && p.exp > Date.now();
+    return typeof p.exp === 'number' && p.exp > Date.now() ? p : false;
   } catch { return false; }
 }
 
@@ -121,7 +122,7 @@ function lerCookies(req) {
     if (i < 0) return;
     const k = par.slice(0, i).trim();
     const v = par.slice(i + 1).trim();
-    if (k) out[k] = decodeURIComponent(v);
+    if (k) { try { out[k] = decodeURIComponent(v); } catch {} }
   });
   return out;
 }
@@ -130,12 +131,45 @@ function isHttps(req) {
   return !!(req.secure || (req.headers && req.headers['x-forwarded-proto'] === 'https'));
 }
 
-function autenticado(req) {
-  return tokenValido(lerCookies(req)[COOKIE_NAME]);
+function listarUsuarios() {
+  return (storage.lerSettings().usuarios || []).map(({id,nome,role,ativo})=>({id,nome,role,ativo}));
+}
+function ator(req) {
+  const payload = payloadValido(lerCookies(req)[COOKIE_NAME]);
+  if (!payload) return null;
+  const settings = storage.lerSettings();
+  if (payload.sub === 'gestor') return {id:'gestor',nome:settings.nome_gestor || 'Gestor',role:'gestor'};
+  const user = (settings.usuarios || []).find(u=>u.id===payload.sub && u.ativo);
+  if (!user) return null;
+  return {id:user.id,nome:user.nome,role:user.role};
+}
+function tokenValido(token){ return !!payloadValido(token); }
+function autenticado(req){ return !!ator(req); }
+function login(nome,senha) {
+  if (!nome || ['gestor',String(storage.lerSettings().nome_gestor||'').toLowerCase()].includes(nome.toLowerCase())) return verificarSenha(senha) ? {id:'gestor',nome:storage.lerSettings().nome_gestor || 'Gestor',role:'gestor'} : null;
+  const user = (storage.lerSettings().usuarios || []).find(u=>u.nome.toLowerCase()===nome.toLowerCase() && u.ativo);
+  if (!user) return null;
+  const {hash} = hashSenha(senha,user.salt);
+  return crypto.timingSafeEqual(Buffer.from(hash,'hex'),Buffer.from(user.hash,'hex')) ? {id:user.id,nome:user.nome,role:user.role} : null;
+}
+function criarUsuario({nome,role,senha}) {
+  nome=String(nome||'').trim();
+  if (!nome || ['gestor',String(storage.lerSettings().nome_gestor||'').toLowerCase()].includes(nome.toLowerCase()) || nome.length>80 || !['cozinha','fechador'].includes(role) || typeof senha!=='string' || senha.length<8 || senha.length>128) return {erro:'Nome, função e senha de 8 a 128 caracteres são obrigatórios.'};
+  const settings=storage.lerSettings(); settings.usuarios ||= [];
+  if(settings.usuarios.some(u=>u.nome.toLowerCase()===nome.toLowerCase())) return {erro:'Nome já cadastrado.'};
+  const {hash,salt}=hashSenha(senha); const user={id:crypto.randomUUID(),nome,role,ativo:true,hash,salt};
+  settings.usuarios.push(user); storage.salvarSettings(settings);
+  return {id:user.id,nome,role,ativo:true};
+}
+function desativarUsuario(id) {
+  const settings=storage.lerSettings(); const user=(settings.usuarios||[]).find(u=>u.id===id);
+  if(!user) return false;
+  user.ativo=false;storage.salvarSettings(settings);return true;
 }
 
 module.exports = {
   COOKIE_NAME,
+  ator, login, listarUsuarios, criarUsuario, desativarUsuario,
   configurado,
   verificarSenha,
   definirSenha,

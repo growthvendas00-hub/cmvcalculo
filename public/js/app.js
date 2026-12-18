@@ -90,6 +90,7 @@ let _meses = [];
 const API = {
   async req(method, path, body) {
     const opt = { method, headers: {} };
+    if (!['GET','HEAD'].includes(method)) opt.headers['Idempotency-Key'] = Operacao.newKey();
     if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
     let r;
     try {
@@ -240,7 +241,7 @@ const Ingredientes = {
       const embTag = ehPreparo
         ? `<span class="emb-tag prep-tag" title="Preparo — o custo é calculado pela receita e atualizado quando o preço de um insumo muda">🍳 preparo</span>`
         : (ing.embalagem
-          ? `<span class="emb-tag" title="Comprado por embalagem">📦 ${ing.embalagem.nome} = ${ing.embalagem.conteudo} ${ing.embalagem.unidade}</span>` : '');
+          ? `<span class="emb-tag" title="Comprado por embalagem">📦 ${Operacao.escape(ing.embalagem.nome)} = ${Operacao.escape(ing.embalagem.conteudo)} ${Operacao.escape(ing.embalagem.unidade)}</span>` : '');
       // Item de unidade que talvez seja usado pesando (alface, costela…)
       const btnConverter = (!ehPreparo && ing.unidade_base === 'un')
         ? `<button class="btn-edit" onclick="ConverterUn.abrir('${ing.id}')" title="Compra por unidade mas usa pesando? Converte preço, estoque e fichas para gramas de uma vez">⚖️ Usar por peso</button>` : '';
@@ -253,7 +254,7 @@ const Ingredientes = {
            <button class="btn-edit" onclick="Ingredientes.editar('${ing.id}')">Editar</button>
            <button class="btn-danger" onclick="Ingredientes.excluir('${ing.id}','${nomeJS}')">Excluir</button>`;
       return `<tr>
-        <td data-label="Ingrediente"><strong>${ing.nome}</strong> <small style="color:var(--text-muted)">(usa em ${ing.unidade_base})</small> ${embTag}</td>
+        <td data-label="Ingrediente"><strong>${Operacao.escape(ing.nome)}</strong> <small style="color:var(--text-muted)">(usa em ${ing.unidade_base})</small> ${embTag}</td>
         <td data-label="Custo Atual">${custo}</td>
         <td data-label="Última Compra" style="color:var(--text-muted)">${ultima}</td>
         <td class="cell-acoes" data-label="Ações"><div class="acoes-cell">${acoes}</div></td>
@@ -265,7 +266,7 @@ const Ingredientes = {
     try {
       const lista = await API.get('/fornecedores');
       document.getElementById('lista-fornecedores').innerHTML =
-        lista.map(f => `<option value="${f}"></option>`).join('');
+        lista.map(f => `<option value="${Operacao.escape(f)}"></option>`).join('');
     } catch {}
   },
 
@@ -553,7 +554,7 @@ const Fichas = {
     const tipos = { hamburguer:'🍔 Hamburguer', pizza:'🍕 Pizza', bebida:'🥤 Bebida', porcao:'🍟 Porção', outro:'🍽 Outro' };
     return `<div class="ficha-card ${f.status}">
       <div class="ficha-card-header">
-        <div><div class="ficha-card-nome">${f.nome}${rateioTag}</div>
+        <div><div class="ficha-card-nome">${Operacao.escape(f.nome)}${rateioTag}</div>
         <div class="ficha-card-tipo">${tipos[f.tipo]||f.tipo}</div></div>
         <span class="badge badge-${f.status}">${f.status}</span>
       </div>
@@ -595,7 +596,7 @@ const Fichas = {
     const opts = _ingredientes.map(i => {
       const aviso = i.custo_base > 0 ? '' : ' ⚠ sem preço';
       const prefixo = i.receita ? '🍳 ' : '';
-      return `<option value="${i.id}">${prefixo}${i.nome} (${i.unidade_base})${aviso}</option>`;
+      return `<option value="${i.id}">${prefixo}${Operacao.escape(i.nome)} (${i.unidade_base})${aviso}</option>`;
     }).join('');
     sel.innerHTML = `<option value="">— selecione —</option>
       <option value="__novo__">➕ Cadastrar novo ingrediente…</option>${opts}`;
@@ -779,7 +780,7 @@ const Fichas = {
       return;
     }
     const rows = cmv.detalhamento.map(d => `<tr>
-      <td>${d.nome}</td>
+      <td>${Operacao.escape(d.nome)}</td>
       <td style="text-align:right">${d.quantidade_usada} ${d.unidade_base}</td>
       <td style="text-align:center">${d.fator_correcao.toFixed(2)}</td>
       <td style="text-align:right">${d.quantidade_real} ${d.unidade_base}</td>
@@ -1069,7 +1070,7 @@ const Preparos = {
       .filter(i => !i.receita && i.id !== proprio)
       .map(i => {
         const aviso = i.custo_base > 0 ? '' : ' ⚠ sem preço';
-        return `<option value="${i.id}">${i.nome} (${i.unidade_base})${aviso}</option>`;
+        return `<option value="${i.id}">${Operacao.escape(i.nome)} (${i.unidade_base})${aviso}</option>`;
       }).join('');
     sel.innerHTML = `<option value="">— selecione —</option>${opts}`;
     sel.value = selecionado || '';
@@ -1177,14 +1178,14 @@ const Relatorio = {
     lista.innerHTML = data.relatorio.filter(i=>i.cmv?.valido).map(item => {
       const cmv = item.cmv;
       const rows = cmv.detalhamento.map(d => `<tr>
-        <td>${d.nome}</td><td style="text-align:right">${d.quantidade_usada} ${d.unidade_base}</td>
+        <td>${Operacao.escape(d.nome)}</td><td style="text-align:right">${d.quantidade_usada} ${d.unidade_base}</td>
         <td style="text-align:center">${d.fator_correcao.toFixed(2)}</td>
         <td style="text-align:right">${Fmt.custoUnit(d.custo_base,d.unidade_base)}</td>
         <td style="text-align:right;font-weight:600">${Fmt.moeda(d.custo_na_porcao)}</td></tr>`).join('');
       const rateio = cmv.custo_rateio>0?`<div class="totais-item"><span>Custos Fixos</span><strong style="color:var(--yellow)">${Fmt.moeda(cmv.custo_rateio)}</strong></div>`:'';
       return `<div class="relatorio-produto">
         <div class="relatorio-produto-header" onclick="this.nextElementSibling.style.display=this.nextElementSibling.style.display==='none'?'block':'none'">
-          <div><span class="relatorio-produto-nome">${item.nome}</span>
+          <div><span class="relatorio-produto-nome">${Operacao.escape(item.nome)}</span>
           <span style="color:var(--text-muted);font-size:0.78rem;margin-left:10px">${Fmt.data(item.ultima_atualizacao)}</span></div>
           <div style="display:flex;align-items:center;gap:14px">
             <span class="cmv-indicator cmv-${cmv.indicador_classe}" style="margin:0">CMV ${Fmt.pct(cmv.cmv_percentual)} — ${cmv.indicador}</span>
@@ -1359,7 +1360,7 @@ const Compras = {
     const linhas = a.ultimos3.map(r => `
       <tr>
         <td>${Fmt.data(r.data)}</td>
-        <td>${r.fornecedor || '<span style="color:var(--text-muted)">—</span>'}</td>
+        <td>${Operacao.escape(r.fornecedor) || '<span style="color:var(--text-muted)">—</span>'}</td>
         <td style="text-align:right">${r.quantidade_comprada} ${r.unidade_compra}</td>
         <td style="text-align:right">${Fmt.moeda(r.valor_total)}</td>
         <td style="text-align:right;font-weight:600">${Fmt.custoUnit(r.custo_base, a.unidade_base)}</td>
@@ -1367,7 +1368,7 @@ const Compras = {
 
     return `<div class="compra-card ${a.alerta ? 'tem-alerta' : ''}">
       <div class="compra-card-top">
-        <div class="compra-nome">${a.nome} ${seta}</div>
+        <div class="compra-nome">${Operacao.escape(a.nome)} ${seta}</div>
         <div class="compra-precos">
           <div class="preco-bloco">
             <span class="preco-label">Último preço</span>
@@ -1410,7 +1411,7 @@ function opcoesUnidadeIng(ing, selecionada) {
   if (ing.embalagem) {
     const e = ing.embalagem;
     const sel = (selecionada === 'emb') ? 'selected' : '';
-    html += `<option value="emb" ${sel}>${e.nome} (${e.conteudo} ${e.unidade})</option>`;
+    html += `<option value="emb" ${sel}>${Operacao.escape(e.nome)} (${Operacao.escape(e.conteudo)} ${Operacao.escape(e.unidade)})</option>`;
   }
   const base = ing.unidade_base;
   const lista = UNIDADES_POR_BASE[base] || [base];
@@ -1460,7 +1461,7 @@ const Estoque = {
       const sel = document.getElementById('sr-item');
       const anterior = sel.value;
       sel.innerHTML = '<option value="">— escolha o item —</option>' +
-        _estoqueItens.map(i => `<option value="${i.id}">${i.nome}</option>`).join('');
+        _estoqueItens.map(i => `<option value="${i.id}">${Operacao.escape(i.nome)}</option>`).join('');
       if (anterior && _estoqueItens.some(i => i.id === anterior)) sel.value = anterior;
       Estoque.srTrocarItem();
     } else {
@@ -1482,7 +1483,7 @@ const Estoque = {
           : `tem ${fmtQtd(i.estoque_exibicao, i.unidade_exibicao)}`)
           + (sugestao ? ` · <strong style="color:var(--accent)">comprar ≈ ${sugestao}</strong>` : '');
         return `<div class="lista-compras-item">
-          <div><strong>${i.nome}</strong> ${tag}</div>
+          <div><strong>${Operacao.escape(i.nome)}</strong> ${tag}</div>
           <div style="color:var(--text-muted);font-size:0.8rem">${restante}</div>
           <button class="btn-confirm" onclick="Estoque.abrirMovimento('${i.id}','entrada')">Registrar Entrada</button>
         </div>`;
@@ -1504,8 +1505,8 @@ const Estoque = {
       const badge = { ok:'<span class="badge-estoque ok">Em estoque</span>', baixo:'<span class="badge-estoque baixo">Baixo</span>', zerado:'<span class="badge-estoque zerado">Zerado</span>' }[i.situacao];
       const minimo = i.minimo_base > 0 ? fmtQtd(i.minimo_exibicao, i.unidade_exibicao) : '<span style="color:var(--text-muted)">—</span>';
       return `<tr>
-        <td data-label="Ingrediente"><strong class="link-historico" onclick="Historico.timeline('${i.id}')" title="Ver linha do tempo">${i.nome}</strong></td>
-        <td data-label="Em Estoque" style="text-align:right"><strong>${fmtQtd(i.estoque_exibicao, i.unidade_exibicao)}</strong>${i.estoque_embalagem!=null?`<br><small style="color:var(--text-muted)">≈ ${i.estoque_embalagem} ${i.embalagem.nome}</small>`:''}</td>
+        <td data-label="Ingrediente"><strong class="link-historico" onclick="Historico.timeline('${i.id}')" title="Ver linha do tempo">${Operacao.escape(i.nome)}</strong></td>
+        <td data-label="Em Estoque" style="text-align:right"><strong>${fmtQtd(i.estoque_exibicao, i.unidade_exibicao)}</strong>${i.estoque_embalagem!=null?`<br><small style="color:var(--text-muted)">≈ ${i.estoque_embalagem} ${Operacao.escape(i.embalagem.nome)}</small>`:''}</td>
         <td data-label="Mínimo" style="text-align:right;color:var(--text-muted)">${minimo}</td>
         <td data-label="Valor Parado" style="text-align:right">${i.tem_preco ? Fmt.moeda(i.valor_estoque) : '<span class="badge-sem-preco">sem preço</span>'}</td>
         <td data-label="Situação" style="text-align:center">${badge}</td>
@@ -1646,7 +1647,7 @@ const Estoque = {
     }
     const linhas = c.itens.map(i => `
       <div class="consumo-item">
-        <span>${i.nome}</span>
+        <span>${Operacao.escape(i.nome)}</span>
         <span style="color:var(--text-muted)">${fmtQtd(i.quantidade_exibicao, i.unidade_exibicao)}</span>
         <strong style="color:var(--red)">${Fmt.moeda(i.valor)}</strong>
       </div>`).join('');
@@ -1679,15 +1680,15 @@ const Estoque = {
       // Itens com embalagem são contados NA embalagem (ex.: latas); os demais em kg/L/un.
       const usaEmb = !!i.embalagem;
       const unidade = usaEmb ? 'emb' : i.unidade_exibicao;
-      const rotulo = usaEmb ? i.embalagem.nome : i.unidade_exibicao;
+      const rotulo = Operacao.escape(usaEmb ? i.embalagem.nome : i.unidade_exibicao);
       const fator = usaEmb ? i.conteudo_embalagem_base : i.fator_exibicao;
       const sistema = usaEmb ? i.estoque_embalagem : i.estoque_exibicao;
       return `
       <div class="contagem-item" data-id="${i.id}" data-unidade="${unidade}" data-rotulo="${rotulo}" data-custo="${i.custo_base}" data-fator="${fator}" data-sistema="${sistema}">
-        <div class="contagem-item-nome">${i.nome}${i.tem_preco?'':' <span class="badge-sem-preco">sem preço</span>'}</div>
+        <div class="contagem-item-nome">${Operacao.escape(i.nome)}${i.tem_preco?'':' <span class="badge-sem-preco">sem preço</span>'}</div>
         <div class="contagem-item-sistema">Sistema: ${fmtQtd(sistema, rotulo)}</div>
         <div class="contagem-item-input">
-          <input type="number" step="0.001" min="0" value="${sistema}" oninput="Estoque.recalcContagem()" />
+          <input type="number" step="0.001" min="0" placeholder="Contar" oninput="Estoque.recalcContagem()" />
           <span class="contagem-item-un">${rotulo}</span>
         </div>
         <div class="contagem-item-diff" data-diff></div>
@@ -1834,7 +1835,7 @@ const Caixa = {
       <div class="resumo-card"><div class="valor" style="color:var(--green)">${Fmt.moeda(r.total_entradas)}</div><div class="label">Entradas no Mês</div></div>
       <div class="resumo-card"><div class="valor" style="color:var(--red)">${Fmt.moeda(r.total_saidas)}</div><div class="label">Saídas no Mês</div></div>
       <div class="resumo-card"><div class="valor" style="color:${corRes}">${Fmt.moeda(r.resultado)}</div><div class="label">Resultado do Mês</div></div>
-      <div class="resumo-card"><div class="valor" style="font-size:1rem">🟢 ${r.dias_lucro} &nbsp; 🔴 ${r.dias_prejuizo}</div><div class="label">Dias Lucro / Prejuízo</div></div>`;
+      <div class="resumo-card"><div class="valor" style="font-size:1rem">🟢 ${r.dias_saldo_positivo} &nbsp; 🔴 ${r.dias_saldo_negativo}</div><div class="label">Dias saldo positivo / negativo</div></div>`;
 
     const cont = document.getElementById('caixa-dias');
     if (!data.dias.length) {
@@ -1848,7 +1849,7 @@ const Caixa = {
     const lucro = d.resultado >= 0;
     const lancs = d.lancamentos.map(l => `
       <div class="caixa-lanc ${l.tipo}">
-        <span class="caixa-lanc-cat">${l.tipo === 'entrada' ? '⬆' : '⬇'} ${l.categoria}${l.descricao ? ' · <em>'+l.descricao+'</em>' : ''}</span>
+        <span class="caixa-lanc-cat">${l.tipo === 'entrada' ? '⬆' : '⬇'} ${Operacao.escape(l.categoria)}${l.descricao ? ' · <em>'+Operacao.escape(l.descricao)+'</em>' : ''}</span>
         <span class="caixa-lanc-valor ${l.tipo}">${l.tipo === 'entrada' ? '+' : '−'} ${Fmt.moeda(l.valor)}</span>
         <button class="btn-remover" title="Excluir" onclick="Caixa.excluir('${l.id}')">✕</button>
       </div>`).join('');
@@ -1858,7 +1859,7 @@ const Caixa = {
         <div class="caixa-dia-totais">
           <span class="t-entrada">+ ${Fmt.moeda(d.entradas)}</span>
           <span class="t-saida">− ${Fmt.moeda(d.saidas)}</span>
-          <span class="t-resultado ${lucro ? 'lucro' : 'prejuizo'}">${lucro ? 'Lucro' : 'Prejuízo'}: ${Fmt.moeda(d.resultado)}</span>
+          <span class="t-resultado ${lucro ? 'lucro' : 'prejuizo'}">${lucro ? 'Saldo positivo' : 'Saldo negativo'}: ${Fmt.moeda(d.resultado)}</span>
         </div>
       </div>
       <div class="caixa-dia-lancs">${lancs}</div>
@@ -1993,22 +1994,22 @@ const Auth = {
     document.getElementById('gate').classList.add('hidden');
     document.getElementById('btn-logout').classList.remove('hidden');
     document.getElementById('btn-senha').classList.remove('hidden');
-    if (!_appIniciado) { _appIniciado = true; Ingredientes.carregar().catch(()=>{}); }
+    if (!_appIniciado) { _appIniciado = true; Operacao.go('hoje'); }
     checarHashAdmin(); // libera o painel interno se a URL tiver #auditoria
   },
   async setup(e) {
     e.preventDefault();
     const s1 = document.getElementById('setup-senha').value;
     const s2 = document.getElementById('setup-senha2').value;
-    if (s1.length < 4) return Auth._erro('A senha precisa de ao menos 4 caracteres.');
+    if (s1.length < 8) return Auth._erro('A senha precisa de ao menos 8 caracteres.');
     if (s1 !== s2) return Auth._erro('As senhas não conferem.');
-    try { await API.post('/auth/setup', { senha: s1 }); Auth._erro(''); Auth._entrar(); }
+    try { await API.post('/auth/setup', { senha: s1, nome: document.getElementById('setup-nome').value }); Auth._erro(''); Auth._entrar(); }
     catch (err) { Auth._erro(err.erro || 'Erro ao criar senha.'); }
   },
   async login(e) {
     e.preventDefault();
     const senha = document.getElementById('login-senha').value;
-    try { await API.post('/auth/login', { senha }); document.getElementById('login-senha').value=''; Auth._erro(''); Auth._entrar(); }
+    try { await API.post('/auth/login', { senha, nome: document.getElementById('login-nome').value }); document.getElementById('login-senha').value=''; Auth._erro(''); Auth._entrar(); }
     catch (err) { Auth._erro(err.erro || 'Senha incorreta.'); }
   },
   async logout() {
@@ -2103,7 +2104,7 @@ const Historico = {
       <div class="resumo-card"><div class="valor">${Fmt.moeda(d.valor_total)}</div><div class="label">Valor do Estoque em ${fmtYMD(data)}</div></div>
       <div class="resumo-card"><div class="valor">${d.itens.filter(i=>i.estoque_base>0).length}</div><div class="label">Itens com Estoque</div></div>`;
     const linhas = d.itens.map(i => `<tr onclick="Historico.timeline('${i.id}')" class="clicavel">
-      <td data-label="Ingrediente"><strong>${i.nome}</strong></td>
+      <td data-label="Ingrediente"><strong>${Operacao.escape(i.nome)}</strong></td>
       <td data-label="Estoque" style="text-align:right">${fmtQtd(i.estoque_exibicao, i.unidade_exibicao)}</td>
       <td data-label="Valor" style="text-align:right">${i.tem_preco_na_data ? Fmt.moeda(i.valor) : '<span style="color:var(--text-muted)">'+Fmt.moeda(i.valor)+' *</span>'}</td>
     </tr>`).join('');
@@ -2129,7 +2130,7 @@ const Historico = {
       const dv = i.delta_valor;
       const c = dv>0?'var(--green)':(dv<0?'var(--red)':'var(--text-muted)');
       return `<tr onclick="Historico.timeline('${i.id}')" class="clicavel">
-        <td data-label="Ingrediente"><strong>${i.nome}</strong></td>
+        <td data-label="Ingrediente"><strong>${Operacao.escape(i.nome)}</strong></td>
         <td data-label="Antes" style="text-align:right;color:var(--text-muted)">${i.qtd_a} ${i.unidade_exibicao}</td>
         <td data-label="Depois" style="text-align:right">${i.qtd_b} ${i.unidade_exibicao}</td>
         <td data-label="Variação R$" style="text-align:right;color:${c};font-weight:600">${dv>0?'+':''}${Fmt.moeda(dv)}</td>
@@ -2155,7 +2156,7 @@ const Historico = {
         <div class="tl-corpo">
           <span class="tl-tipo" style="color:${cor[m.tipo]||'var(--text)'}">${rotulos[m.tipo]||m.tipo}</span>
           <span class="tl-qtd">${sinal}${m.quantidade_exibicao} ${m.unidade_exibicao}</span>
-          ${m.motivo?`<span class="tl-motivo">${m.motivo}</span>`:''}
+          ${m.motivo?`<span class="tl-motivo">${Operacao.escape(m.motivo)}</span>`:''}
         </div>
         <div class="tl-saldo">saldo: <strong>${m.saldo_exibicao} ${m.unidade_exibicao}</strong></div>
       </div>`;
@@ -2303,6 +2304,7 @@ document.querySelectorAll('.tab').forEach(btn => {
     btn.classList.add('active');
     const target = btn.dataset.tab;
     document.getElementById('tab-' + target).classList.add('active');
+    if (target === 'ingredientes') Ingredientes.carregar();
     if (target === 'relatorio') Relatorio.carregar();
     if (target === 'fichas') Fichas.carregar();
     if (target === 'custos') CustosFixos.carregar();
@@ -2326,7 +2328,7 @@ document.querySelectorAll('.modal').forEach(m => {
 // ═══════════════════════════════════════════════════════════════
 const AdminTab = {
   revelar(focar = true) {
-    if (!_appIniciado) return; // só após login
+    if (!_appIniciado || Operacao.state?.ator?.role !== 'gestor') return;
     const btn = document.getElementById('tab-btn-auditoria');
     if (!btn) return;
     const estavaOculta = btn.hasAttribute('hidden');

@@ -4,7 +4,7 @@
 // CAIXA DIÁRIO
 // ───────────────────────────────────────────────────────────────
 // Registra quanto ENTROU e quanto SAIU de dinheiro em cada dia.
-// Resultado do dia = entradas − saídas → dia de lucro ou prejuízo.
+// Saldo do dia = entradas − saídas registradas.
 // ═══════════════════════════════════════════════════════════════
 
 const storage = require('./storage');
@@ -34,15 +34,15 @@ function resumoMensal(mes) {
     const dia = l.data;
     if (!mapa.has(dia)) mapa.set(dia, { data: dia, entradas: 0, saidas: 0, lancamentos: [] });
     const g = mapa.get(dia);
-    const valor = Number(l.valor) || 0;
+    const valor = Number.isSafeInteger(l.valor_centavos) ? l.valor_centavos : Math.round((Number(l.valor)||0)*100);
     if (l.tipo === 'entrada') g.entradas += valor;
     else g.saidas += valor;
     g.lancamentos.push(l);
   }
 
   const dias = [...mapa.values()].map(d => {
-    d.entradas = arredondar(d.entradas, 2);
-    d.saidas = arredondar(d.saidas, 2);
+    d.entradas = d.entradas/100;
+    d.saidas = d.saidas/100;
     d.resultado = arredondar(d.entradas - d.saidas, 2);
     d.lancamentos.sort((a, b) => (a.criado_em || '').localeCompare(b.criado_em || ''));
     return d;
@@ -60,8 +60,8 @@ function resumoMensal(mes) {
       total_entradas,
       total_saidas,
       resultado,
-      dias_lucro: dias.filter(d => d.resultado > 0).length,
-      dias_prejuizo: dias.filter(d => d.resultado < 0).length,
+      dias_saldo_positivo: dias.filter(d => d.resultado > 0).length,
+      dias_saldo_negativo: dias.filter(d => d.resultado < 0).length,
       dias_registrados: dias.length,
     },
   };

@@ -1,0 +1,16 @@
+# Decisões que exigem o conhecimento da loja
+
+|Responsável e momento|Pergunta / evidência a obter|Consequência e encaminhamento provisório|
+|---|---|---|
+|Gestor e fechador, antes de T05|Que hora termina o turno? Há mais de um caixa, troca de responsável ou dois turnos atravessando meia-noite?|Congelar fuso/corte por vigência e identificar gaveta. Não misturar dias civis com turnos.|
+|Fechador, antes de T07|Qual filtro nos três painéis traz vendas próprias do período? O Anota inclui iFood ou Chef Mio? Bruto já desconta cancelados? Quem financia cada cupom e frete?|Capturar exemplo anonimizado de um fechamento. Escolher fontes disjuntas e configurar rótulos do formulário manual. Total incerto fica pendente.|
+|Dono, antes de T07|Como cada motoboy recebe: diária, por corrida, adicional, adiantamento? Quem recebe dinheiro do cliente e quando o entrega à loja?|Separar prestador, obrigação, custódia de numerário e baixa. Caixa com entregador é conta transitória até prestação de contas.|
+|Estoque e cozinha, antes de T04/T06|Quais itens e embalagens dominam o custo? Quais exigem balança? Onde ficam sobras, lotes e pacotes abertos? Quando é viável inventário completo?|Percorrer praça, medir rendimento e esforço; aprovar cobertura diária e calendário completo. Mostrar estimativa entre censos.|
+|Dono e contabilidade, antes de T08/T09|Tributos, frete, embalagem, fixos, dias de rateio, despesas financeiras e pró-labore seguem qual política? Qual materialidade exige revisão?|Documentar com vigência. Sem esses dados entregar margem/resultado parcial. Não publicar “lucro líquido” como confirmado.|
+|Gestor, antes de T03/T09|Quem pode encerrar com estimativa, justificar divergência ou reabrir? Qual diferença exige nova contagem e segunda pessoa?|Durante piloto recontar toda diferença de caixa e enviar ao gestor toda divergência material sem explicação.|
+|Responsável técnico, antes de T02|Está em uso local, Vercel/KV ou outro ambiente? Quantos operadores, tamanho do estado, última restauração bem-sucedida, disponibilidade e orçamento?|Escolher implantação e backup a partir da instalação real. Medir concorrência e latência em cópia.|
+|Gestor, antes de T06|Qual impressora e papel, quais aparelhos são usados para transcrever? Existe wifi estável na praça?|Testar impressão e transcrição reais. Manter folha numerada em contingência.|
+|Responsável pelo cardápio, antes de T08|Há quantidade vendida por produto e adicional em relatório simples? O esforço de transcrever compensa?|Se só houver reais por canal, CMV teórico do mix fica indisponível; manter custo teórico unitário e CMV físico com cobertura.|
+|Dono, antes do corte|O WhatsApp atual está ativo para lançamentos? Quem usa o simulador? Como recuperar acesso do gestor?|Preservar funções úteis mediante identificação e processamento idempotente. Registrar treinamento fora do caixa real.|
+
+A prioridade dos riscos técnicos está na [matriz de achados](01-AUDITORIA-TECNICA.md). A economia de tempo de transcrição e custo por folha depende de amostra da loja. OCR e fotografia estão adiados. As APIs de plataformas pesquisadas não fazem parte da execução. Confirmar com a equipe o prazo aceitável para obter taxas finais quando o painel só disponibilizar o repasse posteriormente.

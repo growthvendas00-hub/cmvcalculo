@@ -45,8 +45,9 @@ function situacao(atual, minimo) {
 function visaoIngrediente(ing) {
   const atual = estoqueAtual(ing);
   const minimo = estoqueMinimo(ing);
-  const custo_base = Number(ing.custo_base) || 0;
-  const valor_estoque = arredondar(atual * custo_base, 2);
+  const custo_base = Number(ing.custo_estoque_base ?? ing.custo_base) || 0;
+  const val=valorEstoque(ing);
+  const valor_estoque = val===null?0:val/100;
   const ex = units.exibicao(custo_base, ing.unidade_base); // unidade amigável p/ exibir
   const exFator = units.UNIDADE_EXIBICAO[ing.unidade_base]?.fator || 1;
   const s = situacao(atual, minimo);
@@ -78,16 +79,31 @@ function visaoIngrediente(ing) {
   };
 }
 
+// O saldo contábil é um inteiro de centavos. A distribuição proporcional
+// usa milésimos da unidade base e devolve todo resíduo quando o saldo zera.
+function valorEstoque(ing) {
+  if(Number.isSafeInteger(ing.estoque_valor_centavos))return ing.estoque_valor_centavos;
+  const qtd=estoqueAtual(ing);
+  if(qtd===0)return 0;
+  if(ing.estoque_valor_centavos===null)return null;
+  const custo=Number(ing.custo_estoque_base??ing.custo_base);
+  return custo>0&&Number.isSafeInteger(Math.round(qtd*custo*100))?Math.round(qtd*custo*100):null;
+}
+function proporcional(valor,parte,total) {
+  const numerator=BigInt(valor)*BigInt(Math.round(parte*1000));
+  const denominator=BigInt(Math.round(total*1000));
+  return denominator>0n?Number((numerator+denominator/2n)/denominator):0;
+}
 // Aplica um movimento e retorna o ingrediente atualizado + registro salvo
-function aplicarMovimento({ ingrediente_id, tipo, quantidade, unidade, motivo }) {
+function aplicarMovimento({ ingrediente_id, tipo, quantidade, unidade, motivo, natureza, lote_id, turno_id, folha_id, custo_base_evento, valor_evento_centavos, estoque_valor_destino_centavos }) {
   const ing = storage.buscarIngredientePorId(ingrediente_id);
   if (!ing) return { erro: 'Ingrediente não encontrado.' };
 
-  const tiposValidos = ['entrada', 'saida', 'ajuste'];
+  const tiposValidos = ['entrada', 'saida', 'ajuste', 'contagem'];
   if (!tiposValidos.includes(tipo)) return { erro: 'Tipo de movimento inválido.' };
 
   const qtd = Number(quantidade);
-  if (!(qtd >= 0) || (tipo !== 'ajuste' && qtd <= 0)) {
+  if (quantidade === '' || quantidade == null || !Number.isFinite(qtd) || !(qtd >= 0) || (!['ajuste','contagem'].includes(tipo) && qtd <= 0)) {
     return { erro: 'Informe uma quantidade válida.' };
   }
 
@@ -100,14 +116,37 @@ function aplicarMovimento({ ingrediente_id, tipo, quantidade, unidade, motivo })
   const qtdBase = arredondar(convertido, 3);
 
   const anterior = estoqueAtual(ing);
+  if(anterior<0||!Number.isSafeInteger(Math.round(anterior*1000)))return {erro:'Saldo anterior inválido.'};
   let novo;
   if (tipo === 'entrada') novo = anterior + qtdBase;
   else if (tipo === 'saida') novo = anterior - qtdBase;
   else novo = qtdBase; // ajuste = valor absoluto contado
 
-  novo = arredondar(Math.max(0, novo), 3);
+  if (novo < 0 || !Number.isFinite(novo)) return { erro: 'Saldo insuficiente ou quantidade inválida para ' + ing.nome + '.' };
+  novo = arredondar(novo, 3);
 
+  if(!Number.isSafeInteger(Math.round(novo*1000)))return {erro:'Quantidade excede o limite suportado.'};
+  const antesValor=valorEstoque(ing),delta=arredondar(novo-anterior,3);
+  const custoAntes=Number(ing.custo_estoque_base??ing.custo_base)||0;
+  let afterValue=antesValor;
+  if(estoque_valor_destino_centavos!==undefined)afterValue=estoque_valor_destino_centavos;
+  else if(antesValor!==null){
+    if(delta<0){
+      const removed=valor_evento_centavos??proporcional(antesValor,-delta,anterior);
+      if(!Number.isSafeInteger(removed)||removed<0||removed>antesValor)return {erro:'Valoração incompatível com o saldo.'};
+      afterValue=antesValor-removed;
+    }else if(delta>0){
+      const cost=Number(custo_base_evento??custoAntes);
+      const amount=valor_evento_centavos??(cost>0?Math.round(delta*cost*100):null);
+      afterValue=amount===null?null:antesValor+amount;
+    }
+  }
+  if(novo===0&&afterValue!==null&&afterValue!==0)return {erro:'A operação zeraria a quantidade com valor residual. Confira a devolução.'};
+  if(afterValue!==null&&(!Number.isSafeInteger(afterValue)||afterValue<0))return {erro:'Valoração de estoque inválida.'};
+  const deltaValor=antesValor===null||afterValue===null?null:afterValue-antesValor;
   ing.estoque_atual = novo;
+  ing.estoque_valor_centavos=novo===0?0:afterValue;
+  if(afterValue!==null&&novo>0)ing.custo_estoque_base=afterValue/100/novo;
   ing.ultima_atualizacao = new Date().toISOString();
   storage.salvarIngrediente(ing);
 
@@ -116,11 +155,14 @@ function aplicarMovimento({ ingrediente_id, tipo, quantidade, unidade, motivo })
     ingrediente_id,
     ingrediente_nome: ing.nome,
     tipo,
-    quantidade_base: tipo === 'ajuste' ? arredondar(novo - anterior, 3) : qtdBase,
+    quantidade_base: ['ajuste','contagem'].includes(tipo) ? arredondar(novo - anterior, 3) : qtdBase,
     unidade_base: ing.unidade_base,
     estoque_antes: anterior,
     estoque_depois: novo,
-    custo_base: Number(ing.custo_base) || 0, // preço da época → consumo do dia exato
+    custo_base: deltaValor!==null&&delta!==0?Math.abs(deltaValor)/100/Math.abs(delta):(custo_base_evento??custoAntes),
+    valor_movimento_centavos:deltaValor,estoque_valor_antes_centavos:antesValor,estoque_valor_depois_centavos:afterValue,
+    natureza, lote_id, turno_id, folha_id,
+    custo_estoque_antes:custoAntes,
     motivo: (motivo || '').trim() || null,
     data: new Date().toISOString(),
   };
@@ -142,11 +184,18 @@ function aplicarMovimento({ ingrediente_id, tipo, quantidade, unidade, motivo })
 // Se o contado for MAIOR que o sistema, registramos como sobra
 // (provável entrada não lançada), sem virar consumo negativo.
 
-function registrarContagem({ itens, tipo, observacao }) {
+function registrarContagem({ itens, tipo, observacao, turno_id, folha_id }) {
   if (!Array.isArray(itens) || itens.length === 0) {
     return { erro: 'Nenhum item informado para a contagem.' };
   }
 
+  const vistos = new Set();
+  for (const item of itens) {
+    const ing = storage.buscarIngredientePorId(item.ingrediente_id);
+    if (!ing || vistos.has(item.ingrediente_id)) return {erro:'Item ausente ou duplicado na contagem.'};
+    vistos.add(item.ingrediente_id);
+    if (item.contado === '' || item.contado == null || units.converterParaBase(item.contado,item.unidade||ing.unidade_base,ing.unidade_base,ing.embalagem) === null) return {erro:'Quantidade ou unidade inválida para '+ing.nome+'.'};
+  }
   const houvePrimeira = !!storage.ultimaContagem();
   const tipoFinal = tipo || (houvePrimeira ? 'diaria' : 'inicial');
   const agora = new Date().toISOString();
@@ -158,7 +207,7 @@ function registrarContagem({ itens, tipo, observacao }) {
 
   for (const item of itens) {
     const ing = storage.buscarIngredientePorId(item.ingrediente_id);
-    if (!ing) continue;
+    if (!ing) return {erro:"Ingrediente não encontrado."};
 
     const un = item.unidade || ing.unidade_base;
     const contadoNum = Number(item.contado);
@@ -174,32 +223,15 @@ function registrarContagem({ itens, tipo, observacao }) {
     const diff = arredondar(antes - contadoBase, 3); // positivo = saiu
     const custo_base = Number(ing.custo_base) || 0;
 
-    // Atualiza o estoque para o valor contado (verdade física)
-    ing.estoque_atual = contadoBase;
-    ing.ultima_atualizacao = agora;
-    storage.salvarIngrediente(ing);
-
-    // Loga o movimento de contagem
-    storage.salvarMovimento({
-      id: uuidv4(),
-      ingrediente_id: ing.id,
-      ingrediente_nome: ing.nome,
-      tipo: 'contagem',
-      quantidade_base: arredondar(contadoBase - antes, 3),
-      unidade_base: ing.unidade_base,
-      estoque_antes: antes,
-      estoque_depois: contadoBase,
-      custo_base, // preço da época → consumo do dia exato
-      motivo: tipoFinal === 'inicial' ? 'Inventário inicial' : 'Conferência de fechamento',
-      data: agora,
-    });
-
-    const consumo_base = diff > 0 ? diff : 0;
-    const sobra_base = diff < 0 ? -diff : 0;
-    const fator = exibFator(ing.unidade_base);
-    valor_consumo += consumo_base * custo_base;
-    valor_sobra += sobra_base * custo_base;
-    valor_contado += contadoBase * custo_base;
+    const result=aplicarMovimento({ingrediente_id:ing.id,tipo:'contagem',quantidade:contadoBase,unidade:ing.unidade_base,turno_id,folha_id,natureza:tipoFinal==='inicial'?'inventario_abertura':'contagem',motivo:tipoFinal==='inicial'?'Inventário inicial':'Conferência de fechamento'});
+    if(result.erro)return result;
+    const deltaValor=result.movimento.valor_movimento_centavos;
+    const consumoValor=deltaValor===null?0:Math.max(0,-deltaValor)/100;
+    const sobraValor=deltaValor===null?0:Math.max(0,deltaValor)/100;
+    const fator=exibFator(ing.unidade_base);
+    valor_consumo+=consumoValor;
+    valor_sobra+=sobraValor;
+    valor_contado+=(result.ingrediente.estoque_valor_centavos??0)/100;
 
     detalhe.push({
       ingrediente_id: ing.id,
@@ -209,8 +241,8 @@ function registrarContagem({ itens, tipo, observacao }) {
       sistema_exibicao: arredondar(antes / fator, 3),
       contado_exibicao: arredondar(contadoBase / fator, 3),
       diferenca_exibicao: arredondar(diff / fator, 3),
-      consumo_valor: arredondar(consumo_base * custo_base, 2),
-      sobra_valor: arredondar(sobra_base * custo_base, 2),
+      consumo_valor: consumoValor,
+      sobra_valor: sobraValor,
     });
   }
 
@@ -282,6 +314,7 @@ function consumoDoDia(dataYMD) {
     if (!(t >= inicio && t < fim)) continue;
 
     let qtdSaiu = 0; // na unidade base, positivo = saiu
+    if (m.natureza === 'transformacao' || m.natureza === 'inventario_abertura') continue;
     if (m.tipo === 'saida') qtdSaiu = Number(m.quantidade_base) || 0;
     else if (m.tipo === 'contagem' && Number(m.quantidade_base) < 0) qtdSaiu = -Number(m.quantidade_base);
     else continue;
@@ -291,7 +324,7 @@ function consumoDoDia(dataYMD) {
     const custo = Number.isFinite(Number(m.custo_base)) && Number(m.custo_base) > 0
       ? Number(m.custo_base)
       : (Number(ing?.custo_base) || 0);
-    const valor = qtdSaiu * custo;
+    const valor = Number.isSafeInteger(m.valor_movimento_centavos)?Math.abs(m.valor_movimento_centavos)/100:qtdSaiu*custo;
 
     total_movimentos++;
     if (m.tipo === 'saida') valor_saidas += valor; else valor_contagens += valor;
@@ -334,6 +367,7 @@ function consumoDoDia(dataYMD) {
 
 module.exports = {
   estoqueAtual,
+  valorEstoque,
   estoqueMinimo,
   visaoIngrediente,
   aplicarMovimento,

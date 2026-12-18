@@ -1,0 +1,10 @@
+# Instruções de continuidade
+
+1. A implementação local foi autorizada. Conferir [progresso](14-PROGRESSO.md) e o commit de origem, o modo real de persistência e o estado atual do workspace. Identificar diferenças em relação à auditoria. Preservar trabalho do usuário.
+2. Ler 00, 01 e 02 para compreender o comportamento existente; 04 e 05 para a rotina da equipe; 06 e 07 como contratos de cálculo e dados; 03 e 08 para organização técnica e interface. Consultar 12 com o responsável por cada decisão pendente.
+3. Executar as tarefas de 09 em sequência, com checkpoints. Ler seus testes em 10 e o procedimento de reversão em 11 antes de editar. Registrar em 14 tarefa, base, hipótese, dono e critério de aceite. T10 está fora do escopo vigente.
+4. Trabalhar em cópia isolada, com fixtures sintéticas ou anonimizadas. Reutilizar units, estrutura de fichas, conversões de embalagem, relatórios e histórico. Preservar nomes e respostas de rotas legadas por adaptadores e testes de caracterização. Mudança de significado deve ter novo nome/versão e diferença explicada.
+5. Para cada operação financeira ou física, testar validação completa, concorrência, repetição e falha depois da gravação. Toda confirmação deve possuir recibo durável. Sem contagem, custo, fonte ou taxa confiável, registrar cobertura, estimativa ou pendência explícita. Correções preservam o original.
+6. Usar grade manual para Anota Aí, iFood e Chef Mio. Não criar APIs, importadores ou dependências de acesso aos canais. Preservar papel durante o pico e transcrição manual ao fechar. Foto, OCR, processamento de imagem e integrações automáticas estão adiados.
+7. Concluir a tarefa com diff restrito, resultados dos testes, efeito operacional, riscos restantes e procedimento de retorno. Atualizar 14 com revisão, arquivos, verificação e próximo ID. Ajustar decisão arquitetural em seu documento de origem, com motivo e aprovação, evitando instruções divergentes.
+8. Operações em produção, migração e corte dependem do aceite do gestor e de restauração ensaiada. Em interrupção, deixar explícito o último comando de negócio publicado, o estado do escritor oficial e as pendências para a próxima sessão.

@@ -5,7 +5,9 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "node src/server.js"
+    "dev": "node src/server.js",
+    "test": "node --test",
+    "test:browser": "node scripts/browser-smoke.js"
   },
   "engines": {
     "node": ">=18.x"

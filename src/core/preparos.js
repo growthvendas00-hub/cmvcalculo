@@ -120,37 +120,34 @@ function recalcularPreparosComIngrediente(ingrediente_id) {
 
 // "Produzi uma leva": dá ENTRADA do rendimento no preparo e BAIXA os
 // componentes do estoque (consumo real da produção).
-function registrarProducao(ing, levas = 1) {
+function registrarProducao(ing, levas = 1, options = {}) {
   if (!ehPreparo(ing)) return { erro: 'Este item não é um preparo.' };
   const n = Number(levas);
-  if (!(n > 0) || n > 1000) return { erro: 'Informe quantas levas você produziu (ex.: 1).' };
-  const rend = Number(ing.receita.rendimento_base) || 0;
-  if (!(rend > 0)) return { erro: 'A receita está sem rendimento válido. Edite o preparo.' };
-
-  const entrada = estoqueCore.aplicarMovimento({
-    ingrediente_id: ing.id,
-    tipo: 'entrada',
-    quantidade: cmv.arredondar(rend * n, 3),
-    unidade: ing.unidade_base,
-    motivo: `Produção${n !== 1 ? ` (${n} levas)` : ''} — ${ing.nome}`,
-  });
-  if (entrada.erro) return { erro: entrada.erro };
-
-  const baixas = [];
+  const rend = options.rendimentoBase ?? (Number(ing.receita.rendimento_base) * n);
+  if (!Number.isFinite(n) || n <= 0 || n > 1000 || !Number.isFinite(rend) || rend <= 0) return {erro:'Levas ou rendimento inválidos.'};
+  const components = [];
   for (const item of ing.receita.itens) {
     const comp = storage.buscarIngredientePorId(item.ingrediente_id);
-    if (!comp) continue;
-    const r = estoqueCore.aplicarMovimento({
-      ingrediente_id: comp.id,
-      tipo: 'saida',
-      quantidade: cmv.arredondar((Number(item.quantidade) || 0) * n, 3),
-      unidade: comp.unidade_base,
-      motivo: `Produção — ${ing.nome}`,
-    });
-    if (!r.erro) baixas.push({ nome: comp.nome, movimento: r.movimento });
+    const qtd = cmv.arredondar(Number(item.quantidade)*n,3);
+    if (!comp || components.some(c=>c.comp.id===comp.id) || !(qtd>0) || !Number.isFinite(qtd) || qtd>Number(comp.estoque_atual||0) || estoqueCore.valorEstoque(comp)===null || !(Number(comp.custo_base)>0)) return {erro:'Saldo, receita ou custo insuficiente para produzir.'};
+    components.push({comp,qtd});
   }
-
-  return { ingrediente: entrada.ingrediente, entrada: entrada.movimento, baixas };
+  const lote_id = require('node:crypto').randomUUID();
+  const meta = {natureza:'transformacao',lote_id,turno_id:options.turno_id,folha_id:options.folha_id};
+  const saldoAntes=estoqueCore.valorEstoque(ing);
+  if(saldoAntes===null)return {erro:'Preparo em estoque sem custo conhecido.'};
+  const baixas=[];
+  let valorTotal=0;
+  for(const {comp,qtd} of components) {
+    const r=estoqueCore.aplicarMovimento({...meta,ingrediente_id:comp.id,tipo:'saida',quantidade:qtd,unidade:comp.unidade_base,motivo:'Produção — '+ing.nome});
+    if(r.erro)return r;
+    if(r.movimento.valor_movimento_centavos===null)return {erro:'Componente sem valor de estoque.'};
+    valorTotal-=r.movimento.valor_movimento_centavos;
+    baixas.push({nome:comp.nome,movimento:r.movimento});
+  }
+  const entrada=estoqueCore.aplicarMovimento({...meta,ingrediente_id:ing.id,tipo:'entrada',quantidade:rend,unidade:ing.unidade_base,motivo:'Produção — '+ing.nome,valor_evento_centavos:valorTotal});
+  if(entrada.erro)return entrada;
+  return {ingrediente:entrada.ingrediente,entrada:entrada.movimento,baixas};
 }
 
 module.exports = {

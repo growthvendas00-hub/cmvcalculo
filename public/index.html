@@ -3,20 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CMV Studio</title>
+  <title>StudioBurguer · Gestão</title>
   <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/operacao.css" />
 </head>
 <body>
 
 <!-- ══════════════════════ GATE DE LOGIN ══════════════════════ -->
 <div id="gate" class="gate">
   <div class="gate-box">
-    <div class="gate-logo"><span class="logo-icon">🍔</span><h1>CMV Studio</h1></div>
+    <div class="gate-logo"><span class="logo-icon">🍔</span><h1>StudioBurguer</h1></div>
 
     <div id="gate-carregando" class="gate-msg">Carregando…</div>
 
     <form id="gate-setup" class="gate-form hidden" onsubmit="Auth.setup(event)">
       <p class="gate-sub">Primeiro acesso — crie a senha da sua hamburgueria.</p>
+      <label class="op-field"><span>Nome do responsável</span><input id="setup-nome" placeholder="Gestor" autocomplete="name" /></label>
       <input id="setup-senha" type="password" placeholder="Crie uma senha" autocomplete="new-password" />
       <input id="setup-senha2" type="password" placeholder="Repita a senha" autocomplete="new-password" />
       <button type="submit" class="btn-primary">Criar senha e entrar</button>
@@ -24,6 +26,7 @@
 
     <form id="gate-login" class="gate-form hidden" onsubmit="Auth.login(event)">
       <p class="gate-sub">Entre para acessar o painel.</p>
+      <label class="op-field"><span>Usuário</span><input id="login-nome" placeholder="Gestor ou nome do operador" autocomplete="username" /></label>
       <input id="login-senha" type="password" placeholder="Senha" autocomplete="current-password" />
       <button type="submit" class="btn-primary">Entrar</button>
     </form>
@@ -36,33 +39,47 @@
   <div class="logo">
     <span class="logo-icon">🍔</span>
     <div>
-      <h1>CMV Studio</h1>
-      <p>Controle de Custo de Mercadoria Vendida</p>
+      <h1>StudioBurguer</h1>
+      <p>Gestão operacional</p>
     </div>
   </div>
   <div class="header-acoes">
+    <span id="op-user" class="op-user"></span>
     <div id="status-servidor" class="status-servidor">● Conectando…</div>
     <button id="btn-senha" class="btn-header hidden" onclick="Auth.abrirTrocaSenha()" title="Trocar senha">🔑</button>
     <button id="btn-logout" class="btn-header hidden" onclick="Auth.logout()">Sair</button>
   </div>
 </header>
 
-<nav class="tabs">
-  <button class="tab active" data-tab="ingredientes">🥩 Ingredientes</button>
-  <button class="tab" data-tab="estoque">📦 Estoque</button>
-  <button class="tab" data-tab="historico">🕐 Histórico</button>
-  <button class="tab" data-tab="fichas">📋 Fichas Técnicas</button>
-  <button class="tab" data-tab="relatorio">📊 Relatório CMV</button>
-  <button class="tab" data-tab="compras">🛒 Compras</button>
-  <button class="tab" data-tab="caixa">💰 Caixa Diário</button>
-  <button class="tab" data-tab="custos">🏠 Custos Fixos</button>
+<nav class="tabs" aria-label="Navegação principal">
+  <button class="tab active" data-tab="operacao" data-screen="hoje">Hoje</button>
+  <button class="tab" data-tab="operacao" data-screen="folhas">Folhas operacionais</button>
+  <button class="tab" data-tab="operacao" data-screen="receber" data-fechador>Recebimentos</button>
+  <button class="tab" data-tab="operacao" data-screen="financeiro" data-fechador>Financeiro</button>
+  <button class="tab" data-tab="operacao" data-screen="fechar" data-fechador>Fechamento</button>
+  <button class="tab" data-tab="operacao" data-screen="relatorios" data-fechador>Resultados</button>
+  <button class="tab" data-tab="operacao" data-screen="usuarios" data-gestor>Equipe</button>
+  <label data-gestor class="legacy-nav"><span class="sr-only">Cadastros e gestão</span><select id="op-legacy-menu"><option value="">Cadastros e gestão</option><option value="ingredientes">Ingredientes e preparos</option><option value="estoque">Estoque</option><option value="historico">Histórico de estoque</option><option value="fichas">Fichas técnicas</option><option value="relatorio">CMV por produto</option><option value="compras">Histórico de compras</option><option value="caixa">Caixa legado</option><option value="custos">Custos fixos</option><option value="auditoria">Auditoria e backup</option></select></label>
+  <div class="legacy-tab-buttons" hidden>
+
+  <button data-gestor class="tab" data-tab="ingredientes">Ingredientes</button>
+  <button data-gestor class="tab" data-tab="estoque">Estoque</button>
+  <button data-gestor class="tab" data-tab="historico">Histórico</button>
+  <button data-gestor class="tab" data-tab="fichas">Fichas técnicas</button>
+  <button data-gestor class="tab" data-tab="relatorio">CMV por produto</button>
+  <button data-gestor class="tab" data-tab="compras">Compras (histórico)</button>
+  <button data-gestor class="tab" data-tab="caixa">Caixa legado</button>
+  <button data-gestor class="tab" data-tab="custos">Custos fixos</button>
   <!-- Aba interna do dono/desenvolvedor: NÃO aparece para os usuários.
        É revelada só pelo atalho Ctrl+Shift+A ou pela URL .../#auditoria -->
-  <button class="tab tab-oculta" id="tab-btn-auditoria" data-tab="auditoria" hidden>🔍 Auditoria</button>
+  <button data-gestor class="tab tab-oculta" id="tab-btn-auditoria" data-tab="auditoria" hidden>🔍 Auditoria</button>
+</div>
 </nav>
+<section id="tab-operacao" class="tab-content active" aria-live="polite"><div id="ops-root"><p>Carregando turno…</p></div></section>
+<div id="op-print" aria-hidden="true"></div>
 
 <!-- ══════════════════════ MÓDULO 1 — INGREDIENTES ══════════════════════ -->
-<section id="tab-ingredientes" class="tab-content active">
+<section id="tab-ingredientes" class="tab-content">
   <div class="section-header">
     <h2>Matriz de Ingredientes</h2>
     <div style="display:flex;gap:10px">
@@ -376,7 +393,7 @@
     <div class="tutorial-corpo collapsed">
       <div class="tutorial-bloco">
         <span class="tutorial-label">O QUE É</span>
-        <p>Um diário simples de <strong>quanto entrou e quanto saiu de dinheiro a cada dia</strong>. No fim do dia você vê se foi um dia de <strong>lucro</strong> ou de <strong>prejuízo</strong>.</p>
+        <p>Um diário simples de <strong>quanto entrou e quanto saiu de dinheiro a cada dia</strong>. No fim do dia você vê a diferença das entradas e saídas registradas.</p>
       </div>
       <div class="tutorial-bloco tutorial-info">
         <span class="tutorial-label">COMO LANÇAR</span>
@@ -384,7 +401,7 @@
       </div>
       <div class="tutorial-bloco tutorial-alerta">
         <span class="tutorial-label">POR QUE IMPORTA</span>
-        <p>O CMV mostra a saúde de cada produto; o caixa mostra a saúde do <strong>dia a dia</strong>. Vários dias de prejuízo seguidos são um alerta para agir antes que o mês feche no vermelho.</p>
+        <p>O caixa legado registra movimentos avulsos. Consulte o fechamento por turno para acompanhar o resultado operacional.</p>
       </div>
     </div>
   </div>
@@ -1252,6 +1269,7 @@
 <div id="tooltip" class="tooltip-flutuante hidden"></div>
 <div id="toast" class="toast hidden"></div>
 
+<script src="js/operacao.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

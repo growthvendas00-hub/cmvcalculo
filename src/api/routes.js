@@ -125,6 +125,7 @@ router.post('/ingredientes', (req, res) => {
     return res.status(409).json({ erro: `"${existente.nome}" é um preparo — o custo dele é calculado pela receita. Atualize o preço dos ingredientes da receita (ou edite a receita).` });
   }
 
+  if (existente && existente.unidade_base !== unidade_base && (req.body.lancar_estoque !== false || Number(existente.estoque_atual)>0 || storage.listarMovimentosPorIngrediente(existente.id).length)) return res.status(400).json({erro:'A unidade de compra é incompatível com o estoque. Use a conversão de unidade antes de comprar.'});
   let ingrediente;
   let precoAlterado = false;
 
@@ -146,6 +147,7 @@ router.post('/ingredientes', (req, res) => {
     if (baseMudou) {
       const estoqueAntes = Number(existente.estoque_atual) || 0;
       ingrediente.estoque_atual = 0;
+      ingrediente.estoque_valor_centavos = 0;
       // Uma embalagem antiga pode ter ficado com dimensão incompatível com a nova base.
       if (ingrediente.embalagem && units.unidadeBase(ingrediente.embalagem.unidade) !== ingrediente.unidade_base) {
         ingrediente.embalagem = embalagem || null;
@@ -168,6 +170,13 @@ router.post('/ingredientes', (req, res) => {
     precoAlterado = true;
   }
 
+  if(req.body.lancar_estoque !== false) {
+    const quantity = units.converterParaBase(mov.quantidade,mov.unidade,ingrediente.unidade_base,ingrediente.embalagem);
+    const before = Number(existente?.estoque_atual||0);
+    const oldCost = Number(existente?.custo_estoque_base??existente?.custo_base??0);
+    if(!(quantity>0) || !Number.isFinite(quantity) || !Number.isFinite(valor) || (before>0 && !(oldCost>0))) return res.status(400).json({erro:'Quantidade ou custo de estoque inválido.'});
+    ingrediente.estoque_valor_centavos=existente?estoqueCore.valorEstoque(existente):0;
+  }
   storage.salvarIngrediente(ingrediente);
 
   const fichas_atualizadas = precoAlterado ? cmvCore.propagarPreco(ingrediente.id) : [];
@@ -183,8 +192,10 @@ router.post('/ingredientes', (req, res) => {
       quantidade: mov.quantidade,
       unidade: mov.unidade,
       motivo: fornecedorLimpo ? `Compra — ${fornecedorLimpo}` : 'Compra registrada',
+      natureza:'compra', custo_base_evento:custo_base, valor_evento_centavos:Math.round(valor*100),
     });
-    if (!r.erro) { entrada_estoque = r.movimento; ingrediente = r.ingrediente; }
+    if (r.erro) return res.status(400).json(r);
+    entrada_estoque = r.movimento; ingrediente = r.ingrediente;
   }
 
   res.json({
@@ -217,12 +228,14 @@ router.put('/ingredientes/:id', (req, res) => {
   let baseMudou = false;
   let estoqueAntes = Number(ing.estoque_atual) || 0;
   if (unidade_base && units.existeUnidade(unidade_base)) {
+    if(!['un','g','ml'].includes(unidade_base))return res.status(400).json({erro:'Selecione uma unidade base válida.'});
     if (ing.unidade_base && ing.unidade_base !== unidade_base) {
       if (preparosCore.ehPreparo(ing)) {
         return res.status(400).json({ erro: 'A unidade de um preparo é definida pela receita. Edite o preparo (botão Receita) para mudar.' });
       }
+      if(estoqueAntes>0||storage.listarMovimentosPorIngrediente(ing.id).length)return res.status(409).json({erro:'Use a conversão de unidade para preservar o histórico e o saldo.'});
       baseMudou = true;
-      ing.estoque_atual = 0; // mudou a unidade de uso → estoque antigo perde o sentido
+      ing.estoque_atual = 0; ing.estoque_valor_centavos = 0; // mudou a unidade de uso → estoque antigo perde o sentido
     }
     ing.unidade_base = unidade_base;
   }
@@ -262,6 +275,9 @@ router.delete('/ingredientes/:id', (req, res) => {
   if (emReceitas.length > 0) {
     return res.status(409).json({ erro: `Ingrediente usado na receita do(s) preparo(s): ${emReceitas.join(', ')}. Ajuste as receitas antes de excluir.` });
   }
+  const opState=storage.lerOperacao();
+  if((opState.modelos||[]).some(m=>m.linhas.some(r=>r.ingrediente_id===req.params.id))||(opState.folhas||[]).some(f=>f.modelo.linhas.some(r=>r.ingrediente_id===req.params.id)))return res.status(409).json({erro:'Ingrediente vinculado a folha operacional. Preserve o cadastro.'});
+  if(storage.listarMovimentosPorIngrediente(req.params.id).length) return res.status(409).json({erro:"Ingrediente possui histórico. Preserve seu cadastro."});
   storage.deletarIngrediente(req.params.id);
   res.json({ mensagem: 'Ingrediente excluído.' });
 });
@@ -308,8 +324,10 @@ router.post('/ingredientes/:id/converter-uso', (req, res) => {
   const estoqueAntes = Number(ing.estoque_atual) || 0;
   const estoqueDepois = cmvCore.arredondar(estoqueAntes * conteudoBase, 3);
 
+  const oldStockCost=Number(ing.custo_estoque_base??ing.custo_base)||0;
   ing.unidade_base = novaBase;
   ing.custo_base = novoCusto;
+  ing.custo_estoque_base=oldStockCost>0?oldStockCost/conteudoBase:novoCusto;
   ing.embalagem = { nome: nomeUnidade, conteudo, unidade: unConteudo };
   if (Number(ing.estoque_minimo) > 0) {
     ing.estoque_minimo = cmvCore.arredondar(Number(ing.estoque_minimo) * conteudoBase, 3);
@@ -458,7 +476,9 @@ router.put('/preparos/:id', (req, res) => {
   if (novaBase !== ing.unidade_base) {
     const estoqueAntes = Number(ing.estoque_atual) || 0;
     ing.unidade_base = novaBase;
+    if(Number(ing.estoque_atual)>0||storage.listarMovimentosPorIngrediente(ing.id).length)return res.status(409).json({erro:'A unidade de preparo possui estoque ou histórico. Preserve a unidade.'});
     ing.estoque_atual = 0;
+    ing.estoque_valor_centavos=0;
     if (ing.embalagem && units.unidadeBase(ing.embalagem.unidade) !== novaBase) ing.embalagem = null;
     storage.salvarIngrediente(ing);
     logarZeragemEstoque(ing, estoqueAntes, 'Estoque zerado: unidade de uso do preparo alterada');
@@ -863,6 +883,7 @@ router.post('/caixa', (req, res) => {
     categoria: (categoria || '').trim() || (tipo === 'entrada' ? 'Outras Entradas' : 'Outras Saídas'),
     descricao: (descricao || '').trim() || null,
     valor: cmvCore.arredondar(v, 2),
+    valor_centavos: Math.round(v*100),
     criado_em: new Date().toISOString(),
   };
   storage.salvarLancamento(lanc);
@@ -887,7 +908,9 @@ router.get('/auditoria', (req, res) => {
 
 // Correções automáticas seguras: reconfirmar_fichas | sincronizar_estoque | limpar_movimentos_orfaos
 router.post('/auditoria/corrigir', (req, res) => {
-  const r = auditoriaCore.corrigir((req.body && req.body.acao) || '');
+  const action=(req.body && req.body.acao)||'';
+  if(action==='limpar_movimentos_orfaos'&&(storage.lerOperacao().turnos||[]).some(t=>t.fechamentos.length))return res.status(409).json({erro:'Há fechamentos publicados. Preserve os movimentos e trate as divergências por retificação.'});
+  const r = auditoriaCore.corrigir(action);
   if (r.erro) return res.status(400).json(r);
   res.json(r);
 });

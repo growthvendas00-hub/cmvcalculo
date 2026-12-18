@@ -1,48 +1,8 @@
 'use strict';
-
-const fs = require('fs');
-const path = require('path');
-
-// ═══════════════════════════════════════════════════════════════
-// PERSISTÊNCIA — dois modos, escolhidos automaticamente:
-//
-//  • LOCAL (PC / INICIAR.bat): grava arquivos JSON na pasta /data.
-//  • VERCEL (serverless): grava num banco Vercel KV (Redis Upstash),
-//    porque o disco da Vercel é volátil. Basta ter as variáveis de
-//    ambiente do KV — o código detecta sozinho.
-//
-// A API interna (lerJSON/salvarJSON) continua a mesma, então nenhuma
-// das funções de negócio precisou mudar. No modo KV todos os dados
-// ficam em UMA chave (cmv:db), carregada/gravada por requisição.
-// ═══════════════════════════════════════════════════════════════
-
-const KV_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-const KV_ATIVO = !!(KV_URL && KV_TOKEN);
-const KV_CHAVE = 'cmv:db';
-
-let redis = null;
-if (KV_ATIVO) {
-  try {
-    const { Redis } = require('@upstash/redis');
-    redis = new Redis({ url: KV_URL, token: KV_TOKEN });
-  } catch (e) {
-    console.error('Falha ao carregar @upstash/redis:', e.message);
-  }
-}
-
-// Banco em memória (usado no modo KV). Chaveado pelo nome do arquivo.
-let DB = {};
-let DB_SUJO = false;       // há alterações a gravar?
-let DB_CARREGADO = false;  // já hidratou ao menos uma vez nesta instância?
-let DB_TINHA_DADOS = false; // o banco hidratado já tinha conteúdo? (anti-wipe)
-
-// ─── Modo LOCAL: pasta e arquivos ─────────────────────────────────────────────
-const DATA_DIR = path.join(__dirname, '..', '..', 'data');
-if (!KV_ATIVO && !fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-}
-
+const path = require('node:path');
+const tx = require('./transaction');
+const DATA_DIR = tx.directory;
+const KV_ATIVO = !!tx.redis;
 const INGREDIENTES_FILE  = path.join(DATA_DIR, 'ingredientes.json');
 const FICHAS_FILE        = path.join(DATA_DIR, 'fichas.json');
 const CUSTOS_FILE        = path.join(DATA_DIR, 'custos_fixos.json');
@@ -53,116 +13,9 @@ const CAIXA_FILE         = path.join(DATA_DIR, 'caixa.json');
 const WHATS_LOG_FILE     = path.join(DATA_DIR, 'whatsapp_log.json');
 const SETTINGS_FILE      = path.join(DATA_DIR, 'settings.json');
 
-// Nome da coleção a partir do caminho do arquivo (ex.: .../caixa.json → caixa)
-function chaveDe(caminho) { return path.basename(caminho, '.json'); }
 
-function clonar(obj) {
-  return obj === undefined ? obj : JSON.parse(JSON.stringify(obj));
-}
-
-// ─── KV: hidratar (ler tudo) e descarregar (gravar tudo) ──────────────────────
-async function kvHydrate() {
-  if (!KV_ATIVO || !redis) return;
-  const blob = await redis.get(KV_CHAVE); // @upstash/redis já devolve objeto
-  DB = (blob && typeof blob === 'object') ? blob : {};
-  DB_CARREGADO = true;
-  DB_SUJO = false;
-  DB_TINHA_DADOS = Object.keys(DB).length > 0;
-}
-
-async function kvFlush() {
-  if (!KV_ATIVO || !redis || !DB_SUJO) return;
-  // PROTEÇÃO ANTI-WIPE: nunca gravar um banco vazio por cima de dados que
-  // existiam. Se algum bug zerasse o DB em memória, sem isto perderíamos tudo.
-  const vazio = !DB || Object.keys(DB).length === 0;
-  if (vazio && DB_TINHA_DADOS) {
-    console.error('[storage] kvFlush ABORTADO: tentativa de gravar banco vazio sobre dados existentes.');
-    DB_SUJO = false;
-    return;
-  }
-  await redis.set(KV_CHAVE, DB);
-  DB_SUJO = false;
-  DB_TINHA_DADOS = Object.keys(DB).length > 0;
-  // BACKUP AUTOMÁTICO DIÁRIO (modo KV): a 1ª gravação do dia guarda uma foto
-  // datada no próprio Redis — espelho do backupDiarioLocal. Nunca pode quebrar
-  // uma gravação, por isso o try/catch engole qualquer erro.
-  try { await backupDiarioKV(); } catch { /* backup nunca derruba um save */ }
-}
-
-// Backup no próprio KV: guarda a foto atual numa chave datada (durável).
-async function backupKV() {
-  if (!KV_ATIVO || !redis) return null;
-  const ymd = hojeYMD();
-  const chave = `${KV_CHAVE}:bak:${ymd}`;
-  try { await redis.set(chave, DB); return chave; } catch (e) { return null; }
-}
-
-// No máximo 1 backup automático por dia no KV, com rotação de 14 dias.
-// O marcador em memória evita conferir o Redis a cada flush; instâncias
-// serverless novas re-checam com EXISTS (idempotente — mesma chave do dia).
-let KV_BAK_DIA = null;
-async function backupDiarioKV() {
-  if (!KV_ATIVO || !redis) return null;
-  const ymd = hojeYMD();
-  if (KV_BAK_DIA === ymd) return null;
-  KV_BAK_DIA = ymd;
-  const chave = `${KV_CHAVE}:bak:${ymd}`;
-  const existe = await redis.exists(chave);
-  if (!existe) {
-    await redis.set(chave, DB);
-    // rotação: mantém só os 14 backups diários mais recentes
-    try {
-      const chaves = (await redis.keys(`${KV_CHAVE}:bak:*`))
-        .filter(c => /:\d{4}-\d{2}-\d{2}$/.test(c))
-        .sort();
-      while (chaves.length > 14) await redis.del(chaves.shift());
-    } catch { /* rotação é melhor-esforço */ }
-  }
-  return chave;
-}
-
-// Lista os backups existentes no KV (para a tela de backup/auditoria).
-async function listarBackupsKV() {
-  if (!KV_ATIVO || !redis) return [];
-  try {
-    return (await redis.keys(`${KV_CHAVE}:bak:*`)).sort().reverse();
-  } catch { return []; }
-}
-
-// Lê JSON removendo BOM (alguns editores/PowerShell gravam UTF-8 com BOM)
-function lerJSON(caminho, padrao) {
-  if (KV_ATIVO) {
-    const v = DB[chaveDe(caminho)];
-    return v === undefined ? padrao : clonar(v);
-  }
-  try {
-    const conteudo = fs.readFileSync(caminho, 'utf-8').replace(/^﻿/, '').trim();
-    if (!conteudo) return padrao;
-    return JSON.parse(conteudo);
-  } catch {
-    return padrao;
-  }
-}
-
-function salvarJSON(caminho, dados) {
-  if (KV_ATIVO) {
-    DB[chaveDe(caminho)] = dados;
-    DB_SUJO = true;
-    return;
-  }
-  // ESCRITA ATÔMICA: grava num arquivo temporário e renomeia. Rename é atômico
-  // no SO, então nunca fica um .json truncado/corrompido se faltar luz ou o
-  // processo morrer no meio da escrita. Proteção direta contra perda de dados.
-  const tmp = `${caminho}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(dados, null, 2), 'utf-8');
-  fs.renameSync(tmp, caminho);
-  // Garante 1 backup por dia (a 1ª gravação do dia cria; as demais só checam).
-  try { backupDiarioLocal(); } catch { /* backup nunca pode quebrar uma gravação */ }
-}
-
-// ─── Backup / segurança dos dados ─────────────────────────────────────────────
-// Coleções que entram em export/import. settings FICA DE FORA (tem hash de
-// senha e segredo de sessão — nunca exportar credenciais num arquivo baixável).
+function lerJSON(file, padrao) { return tx.get(path.basename(file, '.json'), padrao); }
+function salvarJSON(file, dados) { tx.set(path.basename(file, '.json'), dados); }
 const COLECOES = {
   ingredientes:       { file: INGREDIENTES_FILE, padrao: [] },
   fichas:             { file: FICHAS_FILE,        padrao: [] },
@@ -171,96 +24,28 @@ const COLECOES = {
   movimentos_estoque: { file: MOVIMENTOS_FILE,    padrao: [] },
   contagens:          { file: CONTAGENS_FILE,     padrao: { contagens: [] } },
   caixa:              { file: CAIXA_FILE,          padrao: { lancamentos: [] } },
+  auditoria_comandos: { file: path.join(DATA_DIR, 'auditoria_comandos.json'), padrao: [] },
+  operacao: { file: path.join(DATA_DIR, 'operacao.json'), padrao: {} },
   whatsapp_log:       { file: WHATS_LOG_FILE,     padrao: [] },
 };
 
-function hojeYMD() {
-  return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
-}
 
-// Lê TODAS as coleções (snapshot completo, sem settings).
 function exportarBanco() {
-  if (KV_ATIVO) {
-    const out = {};
-    for (const nome of Object.keys(COLECOES)) {
-      const v = DB[nome];
-      out[nome] = v === undefined ? COLECOES[nome].padrao : clonar(v);
-    }
-    return out;
-  }
-  const out = {};
-  for (const [nome, c] of Object.entries(COLECOES)) out[nome] = lerJSON(c.file, c.padrao);
-  return out;
+  return Object.fromEntries(Object.entries(COLECOES).map(([name,c])=>[name,lerJSON(c.file,c.padrao)]));
 }
-
-// Grava as coleções recebidas (só as conhecidas). Retorna quantas escreveu.
 function importarBanco(dados) {
-  let n = 0;
-  for (const [nome, c] of Object.entries(COLECOES)) {
-    if (dados && Object.prototype.hasOwnProperty.call(dados, nome) && dados[nome] !== undefined) {
-      salvarJSON(c.file, dados[nome]);
-      n++;
-    }
-  }
-  return n;
+  let count = 0;
+  for (const [name,c] of Object.entries(COLECOES)) if (Object.hasOwn(dados,name)) { salvarJSON(c.file,dados[name]); count++; }
+  return count;
 }
-
-const BACKUP_DIR = path.join(DATA_DIR, 'backups');
-
-// Cria no máximo 1 backup por dia na pasta data/backups (modo local).
-function backupDiarioLocal() {
-  if (KV_ATIVO) return null;
-  if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
-  const alvo = path.join(BACKUP_DIR, `backup-${hojeYMD()}.json`);
-  if (fs.existsSync(alvo)) return alvo; // já existe o de hoje
-  const pacote = { versao: 1, exportado_em: new Date().toISOString(), automatico: true, dados: exportarBanco() };
-  const tmp = `${alvo}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(pacote, null, 2), 'utf-8');
-  fs.renameSync(tmp, alvo);
-  rotacionarBackups(14); // mantém os últimos 14 dias
-  return alvo;
-}
-
-function rotacionarBackups(manter) {
-  try {
-    // só rotaciona os diários (backup-AAAA-MM-DD); o pré-restauração é fixo e fica.
-    const arquivos = fs.readdirSync(BACKUP_DIR).filter(f => /^backup-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort();
-    while (arquivos.length > manter) fs.unlinkSync(path.join(BACKUP_DIR, arquivos.shift()));
-  } catch { /* ignora */ }
-}
-
-// Snapshot SEMPRE gravado (nome fixo) logo antes de uma restauração, para
-// permitir desfazer a última restauração caso o arquivo importado fosse ruim.
-function backupPreRestauracaoLocal() {
-  if (KV_ATIVO) return null;
-  if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
-  const alvo = path.join(BACKUP_DIR, 'backup-antes-de-restaurar.json');
-  const pacote = { versao: 1, exportado_em: new Date().toISOString(), motivo: 'pré-restauração', dados: exportarBanco() };
-  const tmp = `${alvo}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(pacote, null, 2), 'utf-8');
-  fs.renameSync(tmp, alvo);
-  return alvo;
-}
-
-// Status dos backups (para a auditoria e a tela de backup).
-function infoBackupLocal() {
-  if (KV_ATIVO) return { modo: 'kv', backups: [] };
-  let backups = [];
-  try {
-    if (fs.existsSync(BACKUP_DIR)) {
-      backups = fs.readdirSync(BACKUP_DIR)
-        .filter(f => /^backup-.*\.json$/.test(f)).sort().reverse()
-        .map(f => {
-          const st = fs.statSync(path.join(BACKUP_DIR, f));
-          return { arquivo: f, tamanho: st.size, data: st.mtime.toISOString() };
-        });
-    }
-  } catch { /* ignora */ }
-  return { modo: 'local', dir: BACKUP_DIR, backups };
-}
-
-// ─── Ingredientes ─────────────────────────────────────────────────────────────
-
+function backupKV(){ return tx.backup('manual-' + Date.now()); }
+function backupDiarioKV(){ return tx.dailyBackup(); }
+function backupDiarioLocal(){ return tx.dailyBackup(); }
+function backupPreRestauracaoLocal(){ return tx.backup('pre-restauracao-' + Date.now()); }
+function listarBackupsKV(){ return tx.listKVBackups(); }
+function infoBackupLocal(){ return tx.infoLocal(); }
+function lerOperacao(){ return tx.get('operacao', {}); }
+function salvarOperacao(value){ tx.set('operacao', value); }
 function listarIngredientes() {
   return lerJSON(INGREDIENTES_FILE, []);
 }
@@ -380,6 +165,7 @@ function listarMovimentosPorIngrediente(ingrediente_id) {
 }
 
 function salvarMovimento(mov) {
+  if(tx.current().actor) mov.ator ||= tx.current().actor.id;
   const lista = listarMovimentos();
   lista.push(mov);
   salvarJSON(MOVIMENTOS_FILE, lista);
@@ -422,6 +208,7 @@ function buscarLancamentoPorId(id) {
 }
 
 function salvarLancamento(lanc) {
+  if(tx.current().actor) lanc.ator ||= tx.current().actor.id;
   const lista = listarLancamentos();
   const idx = lista.findIndex(l => l.id === lanc.id);
   if (idx >= 0) lista[idx] = lanc;
@@ -459,8 +246,8 @@ function salvarSettings(obj) {
 
 module.exports = {
   KV_ATIVO,
-  kvHydrate,
-  kvFlush,
+  lerOperacao,
+  salvarOperacao,
   backupKV,
   backupDiarioKV,
   listarBackupsKV,

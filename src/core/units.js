@@ -58,7 +58,7 @@ function exibicao(custoBase, unidadeBaseStr) {
 // Uma embalagem é { nome:'lata', conteudo:340, unidade:'g' }.
 // "1 lata contém 340 g" → quantas unidades BASE há em 1 embalagem.
 function conteudoBaseEmbalagem(emb) {
-  if (!emb || !emb.unidade) return 0;
+  if (!emb || !existeUnidade(emb.unidade) || !Number.isFinite(Number(emb.conteudo))) return 0;
   const c = paraBase(Number(emb.conteudo) || 0, emb.unidade);
   return c > 0 ? c : 0;
 }
@@ -70,11 +70,12 @@ function converterParaBase(quantidade, unidade, base, embalagem) {
   const qtd = Number(quantidade);
   if (!Number.isFinite(qtd) || qtd < 0) return null;
   if (unidade === 'emb') {
+    if (!embalagem || unidadeBase(embalagem.unidade) !== base) return null;
     const conteudo = conteudoBaseEmbalagem(embalagem);
-    return conteudo > 0 ? qtd * conteudo : null;
+    return conteudo > 0 && Number.isFinite(qtd*conteudo) ? qtd * conteudo : null;
   }
   if (!existeUnidade(unidade) || unidadeBase(unidade) !== base) return null;
-  return paraBase(qtd, unidade);
+  const converted=paraBase(qtd,unidade);return Number.isFinite(converted)?converted:null;
 }
 
 module.exports = {

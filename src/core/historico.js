@@ -51,7 +51,7 @@ function quantidadeNaData(movs, corteISO, ing, ehHoje) {
   const antes = movs
     .filter(m => new Date(m.data) < new Date(corteISO))
     .sort((a, b) => new Date(a.data) - new Date(b.data));
-  if (antes.length) return { qtd: Number(antes[antes.length - 1].estoque_depois) || 0, tem_movimentos: true };
+  if (antes.length) {const last=antes.at(-1);return {qtd:Number(last.estoque_depois)||0,tem_movimentos:true,valor_centavos:last.estoque_valor_depois_centavos};}
   // Sem movimentos até a data:
   if (ehHoje) return { qtd: estoqueCore.estoqueAtual(ing), tem_movimentos: false }; // legado sem log
   return { qtd: 0, tem_movimentos: false };
@@ -66,7 +66,7 @@ function snapshot(dataYMD) {
 
   const itens = ings.map(ing => {
     const movs = movsTodos.filter(m => m.ingrediente_id === ing.id);
-    const { qtd, tem_movimentos } = quantidadeNaData(movs, corte, ing, ehHoje);
+    const { qtd, tem_movimentos, valor_centavos } = quantidadeNaData(movs, corte, ing, ehHoje);
     const { custo, tem_preco_na_data } = custoNaData(ing, corte);
     const fator = exibFator(ing.unidade_base);
     return {
@@ -76,8 +76,8 @@ function snapshot(dataYMD) {
       unidade_exibicao: exibUnidade(ing.unidade_base),
       estoque_base: qtd,
       estoque_exibicao: arredondar(qtd / fator, 3),
-      custo_base_na_data: custo,
-      valor: arredondar(qtd * custo, 2),
+      custo_base_na_data: Number.isSafeInteger(valor_centavos)&&qtd>0?valor_centavos/100/qtd:custo,
+      valor: Number.isSafeInteger(valor_centavos)?valor_centavos/100:arredondar(qtd*custo,2),
       tem_preco_na_data,
       tem_movimentos,
     };

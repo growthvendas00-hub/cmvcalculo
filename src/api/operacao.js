@@ -1,0 +1,27 @@
+'use strict';
+const router = require('express').Router();
+const op = require('../core/operacao');
+function call(fn) { return (req,res,next)=>{try {res.json(fn(req));}catch(e){next(e);}}; }
+router.get('/',call(r=>op.overview(r.actor)));
+router.post('/turnos',call(r=>op.open(r.body,r.actor)));
+router.post('/modelos',call(r=>op.template(r.body,r.actor)));
+router.put('/modelos/:id',call(r=>op.template(r.body,r.actor,r.params.id)));
+router.post('/folhas',call(r=>op.generate(r.body,r.actor)));
+router.put('/folhas/:id',call(r=>op.draft(r.params.id,r.body,r.actor)));
+router.post('/folhas/:id/publicar',call(r=>op.publishSheet(r.params.id,r.body,r.actor)));
+router.post('/folhas/:id/cancelar',call(r=>op.cancelSheet(r.params.id,r.body,r.actor)));
+router.post('/folhas/:id/retificar',call(r=>op.rectifySheet(r.params.id,r.body,r.actor)));
+router.post('/config',call(r=>op.config(r.body,r.actor)));
+router.put('/turnos/:id/vendas/:canal',call(r=>op.channel(r.body,r.actor,r.params.id,r.params.canal)));
+router.post('/turnos/:id/ocorrencias',call(r=>op.stockException(r.body,r.actor,r.params.id)));
+router.post('/turnos/:id/recebimentos',call(r=>op.receive(r.body,r.actor,r.params.id)));
+router.post('/turnos/:id/devolucoes',call(r=>op.returnPurchase(r.body,r.actor,r.params.id)));
+router.post('/turnos/:id/despesas',call(r=>op.expense(r.body,r.actor,r.params.id)));
+router.post('/turnos/:id/entregas',call(r=>op.delivery(r.body,r.actor,r.params.id)));
+router.post('/turnos/:id/caixa',call(r=>op.cash(r.body,r.actor,r.params.id)));
+router.post('/turnos/:id/liquidacoes',call(r=>op.settle(r.body,r.actor,r.params.id)));
+router.post('/turnos/:id/retificar-financeiro',call(r=>op.voidFinance(r.body,r.actor,r.params.id)));
+router.put('/turnos/:id/conferencia',call(r=>op.review(r.body,r.actor,r.params.id)));
+router.post('/turnos/:id/fechar',call(r=>op.close(r.body,r.actor,r.params.id)));
+router.post('/turnos/:id/reabrir',call(r=>op.reopen(r.body,r.actor,r.params.id)));
+module.exports=router;

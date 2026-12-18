@@ -1,0 +1,50 @@
+# Contrato financeiro do dia operacional
+
+Proposta gerencial para validação com o proprietário e a contabilidade. Todos os exemplos são fictícios, em reais. Cada total abre a lista de eventos que o compõe, com valor assinado, origem, competência, data de liquidação, versão da regra e responsável. Ausente é desconhecido. Zero exige fonte.
+
+## Competência e cobertura
+
+A loja escolhe o limite do turno em America/Sao_Paulo. O pedido concluído às 00h20 pertence ao turno aberto previamente. Guardar instante original e dia operacional atribuído. Reconhecer venda na entrega/conclusão, conforme evidência do canal. Pedido pago antecipado fica pendente até execução ou cancelamento. Cancelamento antes do preparo exclui a venda. Após preparo, registrar destino físico mesmo que a receita seja zero. Estorno posterior referencia a venda e entra como ajuste na competência definida pelo gestor, mostrando origem e impacto. Liquidação parcial deixa saldo em aberto.
+
+|Medida|Regra proposta e fonte|Exemplo do turno|
+|---|---|---|
+|Receita bruta|Somar itens entregues e frete que pertence à loja antes de descontos. Frete de terceiro cobrado por conta e ordem fica em trânsito. No fluxo manual, somar o bruto por canal exclusivo, com confirmação de que o total já exclui cancelados quando aplicável.|Itens 980 + frete próprio 20 = 1.000|
+|Receita líquida gerencial|Bruta − descontos financiados pela loja − devoluções reconhecidas − tributos incidentes sobre venda. Cupom integralmente reembolsado pela plataforma compõe o direito a receber, sem nova receita.|1.000 − 30 − 20 − 50 = 900|
+|Consumo físico|Para mesmo item/local/unidade, abertura + recebimentos líquidos + entradas por transferência/produção − saídas por transferência/transformação − contagem final. Converter caixa/kg/g antes da soma.|40 pães + 60 − 25 = 75 consumidos|
+|CMV real ampliado do período|Valor de abertura + compras líquidas recebidas + transferências líquidas externas ao perímetro − valor final. Abranger ingredientes, pré-preparo, sobras aproveitáveis e embalagens incluídas na política. Transferências e produção internas se anulam. Inclui perdas dentro do perímetro.|500 + 200 − 390 = 310|
+|CMV teórico vendido|Somar quantidade entregue × ficha vigente explodida em insumos com respectivos custos congelados, adicionais e embalagem prevista. Rendimento = peso útil / bruto. Se medido em peso útil, dividir pelo rendimento uma vez.|100 porções × 2,80 = 280. Uma porção de 80 g úteis a 80% exige 100 g brutos.|
+|Perdas e desvio|Quantidade descartada × custo vigente. Explicar a diferença CMV ampliado − teórico com perda identificada, refeição interna e resíduo de inventário. Mostrar categorias sem nova dedução.|310 − 280 = 30, dos quais 18 de descarte e 12 a investigar|
+|Custos variáveis|Taxa efetiva do evento do canal + adquirência devida + serviço de entrega por entregador + outros consumíveis fora do perímetro do CMV. Provisão identificada pela mesma obrigação é substituída pelo realizado.|70 plataforma + 10 adquirência distinta + 60 motoboys + 10 extras = 150|
+|Margem de contribuição|Receita líquida − CMV ampliado − custos variáveis. Percentual sobre receita líquida positiva, indisponível se denominador zero.|900 − 310 − 150 = 440 (48,89%)|
+|Fixos apropriados|Cada contrato mensal é distribuído pelos dias definidos no calendário aprovado. Dividir centavos restantes deterministicamente entre primeiros dias. Pagamento baixa a dívida.|3.000 / 30 dias = 100|
+|Resultado operacional|Margem − fixos apropriados − outras despesas operacionais de competência ainda não incluídas.|440 − 100 = 340|
+|Resultado final estimado|Operacional + outras receitas − despesas financeiras − tributos sobre resultado e demais ajustes aplicáveis, sem repetir impostos já deduzidos. Se faltar informação, apresentar subtotal e pendências.|340 − 5 juros = 335 se as demais rubricas forem zero confirmadas|
+|Caixa físico esperado|Fundo contado + vendas em espécie + suprimentos − pagamentos em espécie − sangrias − reembolsos em espécie. Pix e repasses entram em contas próprias.|100 + 200 − 40 motoboy − 100 sangria = 160. Contagem 158, divergência −2.|
+|Fluxo de caixa|Por conta e data efetiva, recebimentos − pagamentos. Transferência caixa → banco tem duas pernas que se anulam no consolidado.|+200 − 40 = +160 no conjunto, antes de outros eventos bancários|
+|Recebíveis|Saldo inicial + direitos constituídos − restituições/abatimentos − taxas retidas − liquidações. Vincular cada baixa às parcelas. Diferença = realizado − líquido previsto para aquela liquidação.|Lote de 750 menos taxa retida 70 prevê 680. Crédito bancário 670 deixa 10 em investigação.|
+
+Os exemplos de caixa e de lote ilustram subconjuntos, com bases diferentes da demonstração de resultado. Compra a prazo de 200 aumenta estoque e contas a pagar no recebimento. Pagar a fatura depois reduz banco e obrigação. A tarifa descontada no repasse reduz o recebível e a margem uma única vez. A saída de 40 ao motoboy liquida parte dos 60 apropriados, restando 20 a pagar. Troco devolvido ao cliente integra o valor líquido em espécie.
+
+## Valoração e fechamento
+
+Adotar custo médio móvel ponderado por item e loja, com precisão decimal interna. Receber 10 unidades a 2 sobre 10 a 1 produz média 1,50. Consumir 4 carrega custo 6. Devolução referenciada usa custo da origem. Saldo negativo ou conversão desconhecida impede valoração definitiva. Produção transfere o custo total dos insumos à quantidade útil efetivamente produzida. Sobra reaproveitável segue em estoque identificado, sobra descartada sai por perda. Não contar matéria-prima e lote produzido simultaneamente. A política de segurança alimentar da loja define se a sobra é aproveitável.
+
+CMV diário **medido** exige inventários físicos de abertura e fim com cobertura equivalente e confiável, entradas completas e custos disponíveis. Contagem parcial permite mostrar medido por item e estimativa para o restante com cobertura explícita. Inventário semanal confirma o total do intervalo. Rateio retrospectivo mantém rótulo estimado em cada dia. Fechar um turno com uma estimativa exige aceite identificado e mantém a pendência visível.
+
+Guardar preços, fichas, rendimento, conversões, eventos e política vigentes no fechamento. Mostrar centavos em BRL, persistir montantes monetários em centavos ou decimal exato, quantidades e custos unitários fracionários em decimal, arredondando na extensão da linha e distribuindo resíduos de rateio. Nenhuma edição de cadastro recalcula um fechamento publicado. Correção tardia gera contraevento e substituto ligados ao original. Se afetar estoque inicial subsequente, listar dias dependentes para recomposição cronológica simulada, autorização, nova versão e comparação antes/depois. Fechamento repetido da mesma versão retorna o mesmo comprovante.
+
+## Exemplo da grade manual sem integração
+
+O resumo geral do Anota mostra 850, dos quais 250 identificados como origem iFood. O painel iFood confirma 250 no mesmo turno; Chef Mio mostra 150 exclusivos. Registrar Anota próprio 600, iFood 250 e Chef Mio 150: bruto 1.000. Guardar operador, filtros e período. Se os 250 não puderem ser isolados com a mesma base, deixar a consolidação em revisão. Para o exemplo principal, o cliente pagaria 950 após 30 de desconto da loja e 20 de devolução, antes de considerar eventual subsídio de terceiro; os 50 de tributos geram obrigação e reduzem o resultado. Cruzar os 950 com os meios de cobrança após devolução. Comissão retida no repasse é demonstrada abaixo da receita líquida. Quando faltar discriminação, permitir digitar o valor líquido para conciliação, preservando a lacuna da receita e da taxa.
+
+Custódia do entregador: uma venda em espécie de 50 recebida pelo motoboy cria 50 em trânsito. Quando ele entrega 40 e retém 10 autorizados para quitar uma corrida, transferir 40 para a gaveta e baixar 10 da obrigação, zerando o trânsito. Nenhuma nova venda é criada. Se faltar dinheiro sem justificativa, registrar diferença em apuração.
+
+## Decisões do primeiro ciclo local
+
+- O valor total de estoque é mantido em centavos. A quantidade utiliza precisão de milésimos da unidade base. A baixa distribui o saldo de centavos proporcionalmente com aritmética inteira e zera o resíduo quando esgota a quantidade. Para dados legados sem valoração gravada, saldo × custo conhecido é a base inicial estimada e deve ser validada com o inventário de corte.
+- Recebimento adiciona exatamente o total da compra e constitui obrigação. O recebimento pago gera pagamento vinculado. A devolução reduz a obrigação e usa o custo do documento; se já paga, exige a conta do reembolso. Compras não entram nas despesas variáveis.
+- Uma entrega por prestador e turno pode ter diária, corridas, adicionais e dinheiro recebido do cliente. Transferência de custódia não adiciona receita. Retenção autorizada do entregador baixa uma obrigação e o dinheiro em trânsito uma vez.
+- Venda manual com campos vazios requer confirmação expressa de zero. Taxa retida reduz recebível e contribuição; a taxa final pode gerar ajuste monetário referenciado na liquidação posterior, mantendo o fechamento original. O valor efetivamente creditado e o valor previsto baixado podem divergir mediante motivo.
+- Fixos mensais são apropriados por calendário aprovado, podendo reutilizar o total de Custos Fixos existente. Centavos residuais vão aos primeiros dias do calendário. Para abertura sem política configurada, o fechador informa a apropriação e confirma sua origem.
+- Uma contagem final posterior a produção/perda deve ser a última movimentação física do item para que ele conte na cobertura medida. Alterações posteriores revelam a lacuna. A estimativa adicional é informada separadamente dos consumos já registrados. Fechamento provisório exige gestor e motivo.
+- Retificações do turno reaberto preservam versões publicadas. Reabertura de turno com outros posteriores está bloqueada até existir recomposição cronológica homologada. A operação admite ajuste físico retroativo autorizado, referenciando folha original no turno corrente. Essa solução conserva resultados publicados e sinaliza impacto a investigar.

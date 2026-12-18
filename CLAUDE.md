@@ -1,3 +1,7 @@
+# Atualização de escopo e implementação local
+
+A autorização de 17/12/2026 adotou papel, transcrição manual e fechamento automatizado. Para regras atuais, leia docs/evolution/13-GUIA-DO-AGENTE-IMPLEMENTADOR.md e docs/evolution/14-PROGRESSO.md. O texto abaixo descreve a versão original e serve como histórico; a persistência transacional, rotas operacionais e autenticação individual foram alteradas. OCR, foto e integrações automáticas permanecem fora do escopo.
+
 # CLAUDE.md — CMV Studio
 
 Guia de arquitetura para agentes. Leia isto ANTES de explorar; evita re-mapear o código.

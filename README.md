@@ -1,99 +1,36 @@
-# CMV Studio
+# StudioBurguer · gestão operacional
 
-Sistema de controle de **CMV (Custo de Mercadoria Vendida)**, estoque e caixa para hamburgueria e pizzaria.
+Aplicação Express e HTML/CSS/JS com módulos de ingredientes, fichas, preparos, custo por produto, estoque e gestão organizada por turno.
 
-Módulos: Ingredientes · Estoque (contagem diária) · Histórico · Fichas Técnicas · Relatório CMV · Compras · Caixa Diário · Custos Fixos. Com **login**, **integração WhatsApp** e **histórico de estoque com comparação entre períodos**.
+## Executar localmente
 
-## 🔐 Login
+Node.js 18 ou superior. Na pasta do projeto:
 
-No primeiro acesso o sistema pede para **criar uma senha** (a senha da hamburgueria). Depois é só logar. A sessão dura 30 dias por dispositivo. Para trocar a senha, use o botão 🔑 no topo.
+```powershell
+npm ci
+npm start
+```
 
-## 📦 Compra por embalagem (lata, caixa, pacote)
+Abra http://localhost:3001. No primeiro acesso defina a senha do gestor (mínimo oito caracteres). A seção Equipe permite criar acessos individuais de cozinha e fechamento. O gestor acessa Cadastros e gestão para os módulos administrativos. Use Gestor ou o nome cadastrado no login.
 
-Itens que você **compra por embalagem mas usa por grama/ml** (lata de milho, caixa com várias unidades, ovo/melão usado em pedaços) agora têm a ponte certa: ao registrar a compra, escolha **"Por embalagem"** e informe o **conteúdo de cada uma** (ex.: 1 lata = 340 g). O custo passa a ser por grama, então a ficha técnica calcula certinho (30 g de milho ≠ 1 lata inteira). No estoque você ainda conta por lata.
+## Fluxo diário
 
-## 🕓 Histórico de estoque
+1. Abra o turno com data operacional, responsável e fundo contado.
+2. Configure modelos de folhas e gere as instâncias do turno. Imprima pelo navegador em A4 ou salve como PDF.
+3. Transcreva as folhas em rascunhos e publique após conferência. Registre compras, recebimentos e ocorrências avulsas pelos módulos do turno.
+4. Consolide Anota Aí, iFood e Chef Mio manualmente, registre entregadores, gastos e pagamentos, e concilie os repasses.
+5. Confirme o caixa, custos e cobertura do CMV. Publique uma versão do fechamento. Consulte resultados e obrigações.
 
-A aba **Histórico** mostra **como estava o estoque em qualquer data**, a **linha do tempo de cada item** (clique no item) e o **comparativo entre dois períodos** (dia, semana, mês) — quanto o estoque cresceu/caiu e o que mais se movimentou.
+Fotografia, OCR e integrações automáticas de pedidos foram adiados. A escrita por WhatsApp está suspensa nesta versão enquanto não houver homologação do canal.
 
----
+## Persistência e ensaios
 
-## 💻 Rodar no computador (uso local)
+Localmente, state.json é o snapshot transacional em data/. Os arquivos JSON legados são lidos como base inicial quando o snapshot não existe. O servidor usa revisão otimista, escrita atômica e idempotência. Defina CMV_DATA_DIR para testar com uma pasta separada. Em hospedagem com KV, o adaptador usa a chave cmv:db e compare-and-set atômico; configuração e teste em banco descartável são necessários antes de implantar. Hospedagem sem armazenamento durável não aceita operações.
 
-1. Tenha o [Node.js 18+](https://nodejs.org) instalado.
-2. Na primeira vez, instale as dependências (abra o terminal na pasta do projeto):
-   ```
-   npm install
-   ```
-3. Dê **dois cliques no `INICIAR.bat`** (ou rode `npm start`).
-4. Acesse **http://localhost:3001**.
+```powershell
+npm test
+```
 
-Nesse modo os dados ficam gravados na pasta `data/` do próprio projeto.
+O teste usa pasta temporária, servidor efêmero e dados fictícios. Opcionalmente, com Playwright instalado/disponível, execute npm run test:browser. STUDIO_PLAYWRIGHT indica o caminho do módulo, STUDIO_CHROME o executável e STUDIO_SCREENSHOTS o destino das capturas.
 
----
-
-## ☁️ Publicar na Vercel (com dados que NÃO somem)
-
-A Vercel é *serverless*: o disco é temporário, então o sistema usa um banco
-**Vercel KV (Redis)** para guardar os dados. É grátis para esse volume e leva 2 minutos.
-
-### Passo a passo
-
-1. **Suba o projeto para o GitHub** (já está em `growthvendas00-hub/cmvcalculo`).
-2. Em **vercel.com** → **Add New… → Project** → importe o repositório `cmvcalculo`.
-   - Framework Preset: **Other** · Build Command: *(vazio)* · Output: *(vazio)*.
-3. **Crie o banco antes (ou depois) do deploy:**
-   - No projeto, aba **Storage** → **Create Database** → escolha **KV** (Upstash) → **Create**.
-   - Clique em **Connect** para ligar o banco a este projeto.
-   - A Vercel adiciona sozinha as variáveis `KV_REST_API_URL` e `KV_REST_API_TOKEN`.
-4. **Redeploy** (aba Deployments → ⋯ → Redeploy) para o app subir já com o banco.
-5. Pronto — acesse a URL da Vercel. Os dados de estoque, fichas e caixa ficam salvos.
-
-> Se as variáveis do KV **não** estiverem presentes, o app continua funcionando,
-> mas em modo temporário (os dados se perdem ao “dormir”). Por isso o passo 3 é essencial.
-
-### Como o sistema decide onde gravar
-- Achou `KV_REST_API_URL` + `KV_REST_API_TOKEN` (ou as `UPSTASH_REDIS_REST_*`) → grava no **banco**.
-- Não achou → grava em **arquivos** na pasta `data/` (uso local).
-
-Veja `.env.example` para referência das variáveis.
-
----
-
-## 📲 Lançar pelo WhatsApp
-
-Você manda uma mensagem e o sistema registra sozinho no caixa/estoque e responde
-confirmando. Funciona pela **WhatsApp Cloud API (Meta)** — oficial e grátis.
-
-### Comandos
-| Você manda | O que acontece |
-|---|---|
-| `entrou 1850 vendas` | Entrada no caixa de R$ 1.850 (Vendas) |
-| `saiu 600 fornecedor` | Saída no caixa de R$ 600 (Insumos) |
-| `comprei carne 5kg 120` | Registra preço + entrada de 5 kg no estoque |
-| `entrou carne 5kg` | Entrada de 5 kg no estoque (chegou mercadoria) |
-| `baixa carne 2kg quebra` | Baixa de 2 kg (perda) |
-| `contei carne 5kg` | Contagem: ajusta o estoque para 5 kg |
-| `caixa` | Responde o resultado do dia |
-| `estoque` | Responde valor parado + o que comprar |
-| `ajuda` | Lista os comandos |
-
-> O item precisa estar cadastrado em **Ingredientes** (com preço) para os comandos de estoque.
-> Você pode testar tudo sem a Meta no **simulador** dentro da aba **Caixa Diário**.
-
-### Configurar na Meta (uma vez)
-1. Crie um app em **developers.facebook.com** → produto **WhatsApp**.
-2. Pegue o **Token de acesso** e o **Phone Number ID** (a Meta dá um número de teste grátis).
-3. Em **Configuration → Webhook**, aponte para:
-   `https://SEU-PROJETO.vercel.app/api/webhook/whatsapp`
-   e use o **Verify Token** igual ao `WHATSAPP_VERIFY_TOKEN`.
-4. Assine o campo **messages**.
-5. Na Vercel, defina as variáveis (Settings → Environment Variables):
-   - `WHATSAPP_VERIFY_TOKEN` (o mesmo do passo 3)
-   - `WHATSAPP_TOKEN` (token de acesso da Meta)
-   - `WHATSAPP_APP_SECRET` (em Configurações básicas do app — recomendado)
-   - `WHATSAPP_ALLOWED` (seu número com DDI, ex.: `5511999999999`)
-6. **Redeploy**. Mande "ajuda" para o número e pronto.
-
-Sem `WHATSAPP_TOKEN` o sistema ainda entende as mensagens e registra, mas não
-consegue responder no WhatsApp (útil só para teste).
+A implantação em ambiente real, a recuperação do KV, a política financeira e o piloto de cozinha dependem de validação dos responsáveis. Consulte [progresso](docs/evolution/14-PROGRESSO.md) e [regras de negócio](docs/evolution/06-REGRAS-DE-NEGOCIO.md).
