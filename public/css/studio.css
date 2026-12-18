@@ -89,6 +89,31 @@ details[open]>summary{margin-bottom:12px}
 .quote{border-radius:16px;background:#123c33;color:#fff}
 .quote strong{margin:5px 0;font-size:clamp(1.6rem,2.6vw,2.2rem)}
 .quote p{color:#c7dfd5;font-size:.86rem}
+.quote p+p{margin-top:6px}
+.full-toggle,.full-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#f1f5f1;border-radius:10px;padding:13px 15px}
+.full-toggle{cursor:pointer;border:1px solid var(--border);font-size:.94rem}
+.full-toggle:has(input:checked){border-color:#6da38b;background:#e5f3e9}
+#full-jumps{display:flex;gap:6px;justify-content:space-between;flex-wrap:wrap}
+#full-jumps button{background:none;font:inherit;font-size:.84rem;color:var(--accent);font-weight:650;min-height:40px;border:0}
+#full-jumps button:hover{text-decoration:underline}
+@media(min-width:951px){#full-jumps [data-jump=simulation]{display:none}}
+.full-toggle small{display:block;margin-top:3px;color:var(--text-muted);line-height:1.35}
+#full-mode{appearance:none;flex:0 0 44px;min-width:44px;width:44px;height:26px;min-height:26px;margin:0;padding:3px;border:0;border-radius:18px;background:#74837c;cursor:pointer}
+#full-mode:before{content:'';display:block;background:white;border-radius:50%;width:20px;height:20px}
+#full-mode:checked{background:var(--accent)}
+#full-mode:checked:before{transform:translateX(18px)}
+#full-fields{min-width:0;padding:10px 0 0;border:0;display:grid;gap:15px}
+#full-fields legend{font-weight:700;font-size:1.03rem;padding-top:6px}
+#full-note:empty,#full-extra:empty{display:none}
+.source-row,.extra-cost{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:9px;align-items:end}
+.extra-cost{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) 44px}
+.extra-cost+.extra-cost{margin-top:12px}
+.extra-cost button{font-size:1.3rem;min-width:44px;padding:6px;height:46px}
+.full-summary{background:#e5f3e9;color:#124b38;flex-wrap:wrap;font-size:.85rem}
+.full-summary b{display:block;font-size:1.15rem;margin-top:4px}
+@media(min-width:951px){.calculator:has(#full-mode:checked) #simulation{position:sticky;top:12px;align-self:start}}
+@media(max-width:520px){.source-row{grid-template-columns:1fr}.full-summary{padding:12px}.full-summary b{font-size:1rem}}
+@media(forced-colors:active){#full-mode{appearance:auto}#full-mode:before{display:none}}
 .quote dl{margin:20px 0}
 .quote dl div{display:flex;gap:10px;justify-content:space-between;border-bottom:1px solid #ffffff21;padding:12px 0;font-size:.91rem}
 .quote dd{font-weight:650;white-space:nowrap}

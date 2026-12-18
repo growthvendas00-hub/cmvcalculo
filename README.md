@@ -44,6 +44,12 @@ A implantação em ambiente real, a recuperação do KV, a política financeira 
 6. Lance totais dos canais manualmente no Financeiro. Em **Real × teórico**, registre unidades vendidas por produto para comparar o consumo. Salvar refaz a referência nas condições atuais das fichas e guarda a versão anterior. O mix não altera receita nem estoque. O teórico de insumos exclui o campo de embalagem adicional. O medido inclui itens efetivamente controlados no estoque. Registre embalagens sem estoque como despesa variável pelo uso, uma única vez.
 7. Publique a contagem final depois das movimentações e confira o estoque em **Fechamento**. Investigue diferenças de consumo por preço, rendimento, perda ou composição do mix. O resultado sem cobertura completa é parcial. Use o botão Atualizar para ler lançamentos feitos em outro aparelho.
 
+### Custo completo opcional
+
+Na Calculadora CMV, ligue **Custo completo** para informar as despesas mensais e o volume de produtos vendidos pela loja inteira. Também é possível selecionar e importar um mês de **Custos fixos**. Os valores são copiados para a simulação e não são gravados de volta. Ao desligar, a calculadora recupera o campo manual de fixos por produto.
+
+O custo completo soma CMV, comissão, impostos, extras e a parcela das despesas mensais por unidade. O preço sugerido cobre as metas de CMV, contribuição e margem após despesas, considerando o desconto informado. A projeção usa a parcela sem arredondamento intermediário. O rateio é uniforme por unidade, independentemente do tipo de produto. Para reutilizar os valores em outro acesso, cadastre o mês em **Custos fixos**.
+
 ### Verificação local
 
 Use `npm test` e `npm run test:browser`. Os testes abrem bancos descartáveis. Para navegador, disponibilize Playwright no ambiente de testes (ou indique `STUDIO_PLAYWRIGHT`) e Chrome via `STUDIO_CHROME`. A suíte verifica o fluxo de fechamento, estoque e CMV, ações principais, presença dos manipuladores, opções dos seletores e obstrução dos botões. Não faz envios externos.

@@ -176,13 +176,13 @@ const Studio = {
     const o=Operacao, f=o.state.fichas.find(i=>i.id===this.product);
     const field=(k,l,v='')=>o.input(k,l,v,'inputmode="decimal" placeholder="0,00"');
     const list=o.select('produto','Produto do cardápio',[['','Simulação livre'],...o.state.fichas.map(f=>[f.id,f.nome+(f.status==='confirmado'?'':' · rascunho')])],this.product);
-    const body='<form id="sim" class="op-form"><div class="op-grid two">'+list+field('preco','Preço de venda (R$)',f?.preco_venda)+
+    const body='<form id="sim" class="op-form">'+CustoCompleto.toggle()+'<div class="op-grid two">'+list+field('preco','Preço de venda (R$)',f?.preco_venda)+
       (f?'<div class="op-field"><span>Insumos da ficha</span><strong id="recipe-value"></strong></div>':field('insumos','Insumos por unidade (R$)'))+
       field('embalagem','Embalagem adicional (R$)',f?.custo_embalagem)+field('taxa','Comissão + cartão (%)')+field('imposto','Impostos (%)')+
       field('desconto','Desconto da loja (R$)')+field('extras','Entrega e extras (R$)')+
       field('meta','Meta de CMV (%)','30')+field('margem','Contribuição desejada (%)','25')+
       field('fixos','Fixos por produto (R$)')+field('unidades','Unidades projetadas','1')+
-      '</div><p class="op-muted">Taxas sobre a venda após desconto. As metas são exemplos editáveis. Use embalagem adicional só se ela estiver fora dos ingredientes. A simulação não altera a ficha.</p><div class="op-actions">'+o.button('Nova ficha','new-recipe')+o.button('Limpar','clear-calc',true)+'</div></form>';
+      '</div>'+CustoCompleto.fields()+'<p class="op-muted">Taxas sobre a venda após desconto. As metas são exemplos editáveis. Use embalagem adicional só se ela estiver fora dos ingredientes. A simulação não altera a ficha.</p><div class="op-actions">'+o.button('Nova ficha','new-recipe')+o.button('Limpar','clear-calc',true)+'</div></form>';
     return '<div class="calculator">'+o.panel('Preço e custos',body)+'<div id="simulation" aria-live="polite"></div></div><div id="ingredients-cost"></div>';
   },
   calculate(){
@@ -191,6 +191,7 @@ const Studio = {
     const output=document.querySelector('#simulation'),breakdown=document.querySelector('#ingredients-cost');
     breakdown.innerHTML='';
     try{
+      const full=CustoCompleto.read(form);
       const data={};
       for(const [k,v] of new FormData(form)){
         if(k==='produto')continue;
@@ -212,12 +213,20 @@ const Studio = {
         document.querySelector('#recipe-value').textContent=o.money(data.insumos);
         breakdown.innerHTML=o.panel('Custo por ingrediente',o.table(rows.sort((a,b)=>b.cost-a.cost),[['nome','Ingrediente'],['uso','Uso com correção'],['cost','Custo','money'],['cap','Porções disponíveis']]),'Capacidade por insumo, considerando o saldo atual e sem reservar produtos.');
       }else if(!form.elements.insumos.value)throw Error('Escolha uma ficha ou informe o custo dos insumos para simular.');
-      const v=Custos.simular(data);
+      const v=full?Custos.detalhar(data,full.rateio,full.meta):Custos.simular(data);
       const pct=n=>n.toLocaleString('pt-BR',{maximumFractionDigits:2})+'%';
       const bad=v.percentual>data.meta/100;
-      const rows=[['Venda após desconto',v.venda],['CMV com embalagem',v.cmv],['Taxas e impostos',v.comissao+v.tributos],['Entrega e extras',data.extras],['Contribuição · '+pct(v.margemReal),v.contribuicao],['Após rateio unitário',v.saldo],['Projeção · '+data.unidades+' un',v.projecao]];
-      output.innerHTML='<section class="quote"><div class="op-between"><div><p>CMV por unidade</p><strong>'+pct(v.percentual)+'</strong><p>'+(bad?'Acima da meta':'Dentro da meta')+'</p></div><div class="ring" style="--progress:'+Math.min(100,v.percentual)+'%;--fill:'+(bad?'#ffa56b':'#a4eaab')+'">'+o.money(v.cmv)+'</div></div><dl>'+rows.map(([l,n])=>'<div><dt>'+l+'</dt><dd>'+o.money(n)+'</dd></div>').join('')+'</dl><p>Preço para atingir as duas metas</p><strong>'+(v.precoMargem==null?'Inviável':o.money(Math.max(v.precoCMV,v.precoMargem)))+'</strong><p>Por CMV · '+o.money(v.precoCMV)+' &nbsp; Por contribuição · '+o.money(v.precoMargem)+'</p></section>'+
-        (v.saldo<0||v.precoMargem==null?'<p class="warn">Revise o preço, os custos ou as metas. '+(v.saldo<0?'Saldo negativo após rateio.':'Taxas e margem somam 100% ou mais.')+'</p>':'');
+      const rows=[['Venda após desconto',v.venda],['CMV com embalagem',v.cmv],['Taxas e impostos',v.comissao+v.tributos],['Entrega e extras',data.extras],['Contribuição · '+pct(v.margemReal),v.contribuicao]];
+      if(full)rows.push(['Contas por unidade',full.rateio.porUnidade],['Custo completo',v.custoCompleto],['Saldo por unidade · '+pct(v.percentualFinal),v.saldo]);
+      else rows.push(['Após rateio unitário',v.saldo]);
+      rows.push(['Projeção · '+data.unidades+' un',v.projecao]);
+      const suggested=full?v.precoSugerido:v.precoMargem==null?null:Math.max(v.precoCMV,v.precoMargem);
+      const negative=full?v.percentualFinal<0:v.saldo<0;
+      output.innerHTML='<section class="quote"><div class="op-between"><div><p>CMV por unidade</p><strong>'+pct(v.percentual)+'</strong><p>'+(bad?'Acima da meta':'Dentro da meta')+'</p></div><div class="ring" style="--progress:'+Math.min(100,v.percentual)+'%;--fill:'+(bad?'#ffa56b':'#a4eaab')+'">'+o.money(v.cmv)+'</div></div><dl>'+rows.map(([l,n])=>'<div><dt>'+l+'</dt><dd>'+o.money(n)+'</dd></div>').join('')+'</dl>'+
+        '<p>'+(full?'Preço sugerido com despesas':'Preço para atingir as duas metas')+'</p><strong>'+(suggested==null?'Inviável':o.money(suggested))+'</strong>'+
+        '<p>Por CMV · '+o.money(v.precoCMV)+' &nbsp; Por contribuição · '+o.money(v.precoMargem)+'</p>'+
+        (full?'<p>Por margem final · '+o.money(v.precoFinal)+'</p><p>Para cobrir os custos · '+o.money(v.precoEquilibrio)+'</p>':'')+'</section>'+
+        (negative||suggested==null?'<p class="warn">Revise o preço, os custos ou as metas. '+(negative?'Saldo negativo após rateio.':'Taxas e margem somam 100% ou mais.')+'</p>':'');
     }catch(e){output.innerHTML='<div class="start-art"><div><h3>Simulação</h3><p>'+o.escape(e.message)+'</p></div><img src="burger.svg" alt=""></div>';}
   },
   compare(r){
@@ -271,7 +280,7 @@ document.addEventListener('change',e=>{
     },field);
     return;
   }
-  if(field.closest('#sim')&&field.name==='produto'){Studio.product=field.value;Operacao.render();return;}
+  if(field.closest('#sim')&&field.name==='produto'){CustoCompleto.changeProduct(field);return;}
   const scope=field.closest('.op-model-row,[data-form=receive],[data-form=return],[data-form=exception]');
   if(scope&&['ingrediente_id','referencia','tipo'].includes(field.name))Studio.units(scope,true);
   if(field.closest('[data-form=cash],[data-form=receive]')&&['pago','tipo','origem','destino'].includes(field.name))Studio.options(field.form);

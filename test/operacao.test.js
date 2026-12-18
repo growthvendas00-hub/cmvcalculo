@@ -235,6 +235,28 @@ test('simulador mantém rateio e comissão fora do CMV e verifica preço mínimo
   assert.throws(()=>simular({...body,desconto:2200}));
   assert.throws(()=>simular({...body,unidades:0.5}));
 });
+test('custo completo substitui fixos manuais, preserva o CMV e cobre a meta após despesas',()=>{
+  const c=require('../public/js/custos');
+  const d={preco:2200,desconto:200,insumos:450,embalagem:100,extras:100,fixos:999,taxa:1500,imposto:500,meta:3000,margem:2500,unidades:10};
+  const rateio=c.ratear([300000,150000,50000],1000);
+  assert.equal(rateio.porUnidade,500);
+  const v=c.detalhar(d,rateio,2000);
+  assert.equal(v.percentual,27.5);assert.equal(v.contribuicao,950);
+  assert.equal(v.custoCompleto,1550);assert.equal(v.saldo,450);
+  assert.equal(v.percentualFinal,22.5);assert.equal(v.projecao,4500);
+  assert.equal(v.precoEquilibrio,1638);assert.equal(v.precoSugerido,2118);
+  assert.equal(c.detalhar(d,rateio,8000).precoSugerido,null);
+  assert.equal(c.simular(d).saldo,-49);
+});
+test('rateio valida o volume, aceita despesas opcionais e preserva a fração na projeção',()=>{
+  const c=require('../public/js/custos');
+  const d={preco:1000,desconto:0,insumos:500,embalagem:0,extras:0,taxa:0,imposto:0,meta:5000,margem:0,unidades:3};
+  assert.equal(c.detalhar(d,c.ratear([100],3),0).projecao,1400);
+  assert.equal(c.detalhar(d,c.ratear([],3),0).saldo,500);
+  for(const q of [0,-1,1.2,Infinity])assert.throws(()=>c.ratear([10],q));
+  assert.throws(()=>c.ratear([-1],1));
+  assert.throws(()=>c.detalhar(d,c.ratear([10],1),10000));
+});
 test('mix preserva a ficha original, evita baixa dupla e rejeita versão vencida',async()=>{
   await tx.run(()=>{
     storage.salvarOperacao({});
