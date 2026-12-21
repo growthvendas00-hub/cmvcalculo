@@ -1,5 +1,7 @@
 # StudioBurguer · gestão operacional
 
+Comece pelo [mapa do sistema](MAPEAMENTO-SISTEMA.md) e veja a [validação da versão](docs/evolution/18-VALIDACAO.md). Na Vercel de produção são obrigatórios STUDIO_REDIS_URL e STUDIO_REDIS_TOKEN exclusivos do ambiente. Para ativar uma base nova, defina STUDIO_SETUP_CODE aleatório no servidor, com pelo menos 24 caracteres. Nunca publique valores dessas variáveis.
+
 Aplicação Express e HTML/CSS/JS com módulos de ingredientes, fichas, preparos, custo por produto, estoque e gestão organizada por turno.
 
 ## Executar localmente

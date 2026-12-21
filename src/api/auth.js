@@ -12,11 +12,24 @@
 const express = require('express');
 const router = express.Router();
 const auth = require('../core/auth');
+const crypto = require('node:crypto');
+const tx = require('../core/transaction');
+const protectedSetup = req => !!(process.env.VERCEL || tx.redis || process.env.STUDIO_SETUP_CODE ||
+  !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress));
+const digest = value => crypto.createHash('sha256').update(value).digest();
 
 const MIN_SENHA = 8;
 const attempts=new Map();
-function attempt(req,res,next){
-  const now=Date.now(), id=req.ip;
+async function attempt(req,res,next){
+  const now=Date.now(), id=req.path+'|'+req.ip;
+  if(tx.redis){
+    try{
+      const key='cmv:auth:'+digest(id).toString('hex');
+      const count=await tx.redis.eval("local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],60) end; return n",[key],[]);
+      if(Number(count)>10)return res.status(429).json({erro:'Muitas tentativas. Aguarde um minuto.'});
+      return next();
+    }catch{return res.status(503).json({erro:'Não foi possível validar o acesso.'});}
+  }
   if(attempts.size>1000) for(const [key,value] of attempts)if(value.until<now)attempts.delete(key);
   const prior=attempts.get(id);const record=prior&&prior.until>now?prior:{count:0,until:now+60000};
   if(record.count>=10)return res.status(429).json({erro:'Muitas tentativas. Aguarde um minuto.'});
@@ -32,11 +45,18 @@ function logar(req, res, body, actor) {
 }
 
 router.get('/status', (req, res) => {
-  res.json({ configurado: auth.configurado(), autenticado: auth.autenticado(req), ator: auth.ator(req) });
+  res.json({ configurado: auth.configurado(), setupProtegido: !auth.configurado() && protectedSetup(req), autenticado: auth.autenticado(req), ator: auth.ator(req) });
 });
 
-router.post('/setup', (req, res) => {
+router.post('/setup', attempt, (req, res) => {
   if (auth.configurado()) return res.status(409).json({ erro: 'Senha já configurada. Use o login.' });
+  if(protectedSetup(req)){
+    const code=process.env.STUDIO_SETUP_CODE;
+    if(!code || code.length<24)return res.status(503).json({erro:'Ativação indisponível. Contate o responsável pela instalação.'});
+    if(typeof req.body?.codigo!=='string'||!crypto.timingSafeEqual(digest(code),digest(req.body.codigo))){
+      return res.status(403).json({erro:'Código de ativação inválido.'});
+    }
+  }
   const senha = (req.body && req.body.senha) || '';
   if (typeof senha !== 'string' || senha.length < MIN_SENHA || senha.length > 128) {
     return res.status(400).json({ erro: `A senha deve ter ao menos ${MIN_SENHA} caracteres.` });
@@ -58,7 +78,7 @@ router.post('/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-router.post('/senha', (req, res) => {
+router.post('/senha', attempt, (req, res) => {
   // Esta rota está em /api/auth (fora do gate), então protegemos aqui.
   if (auth.ator(req)?.role !== 'gestor') return res.status(401).json({ erro: 'Faça login para trocar a senha.' });
   const atual = (req.body && req.body.senha_atual) || '';

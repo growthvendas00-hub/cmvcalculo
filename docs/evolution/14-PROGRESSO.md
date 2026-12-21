@@ -46,9 +46,13 @@ A autorização local foi concedida na diretriz de implementação, com papel + 
 - npm run test:browser — Chrome headless com módulo Playwright já disponível na máquina. Setup, abertura, criação de modelo, geração, impressão A4, transcrição do zero e quantidade, publicação, três canais, conferência, publicação provisória, consulta de resultados e acesso ao legado. Sem erros de página e sem overflow horizontal em 390 px. Capturas em 1440 × 960, 1024 × 768, 390 × 844; PDF da folha de exemplo em pasta de visualizações desta sessão.
 - Comparação contra os hashes Git da auditoria — dados originais intactos, 15 documentos e links internos verificados.
 
-### Próximo passo para o piloto
+### Próximo passo para o piloto (registro anterior)
 
 Obter exemplos anonimizados dos relatórios reais de Anota Aí, iFood e Chef Mio, acordos de entregadores, lista de itens e unidades que mais pesam no custo, calendário de contagem, regras fiscais e apropriação de fixos. Validar o turno de corte e a instalação que será usada. Confirmar backup restaurável em cópia antes de qualquer intervenção nos dados da loja. Rodar 5 turnos-piloto assistidos e medir duração total (inclusive contagem, coleta das fontes e transcrição), erros, cobertura e diferenças, com os próprios funcionários. Para KV, verificar CAS, repetição e recuperação com uma instância descartável autorizada. Para correções que alterariam um dia com outros fechamentos dependentes, definir política de lançamento retroativo e recomposição cronológica com o gestor.
 
 Nenhuma política de tributo, custo fixo, materialidade, reaproveitamento de sobra ou corte real foi presumida. Os valores e cadastros dos testes são fictícios. A implantação depende de aprovação explícita.
+
+## 21/12/2026 • Evolução da operação interna
+
+Leia [mapa de uso](../../MAPEAMENTO-SISTEMA.md), [auditoria da versão bbc5465](15-AUDITORIA-ATUAL.md), [benchmark](16-BENCHMARK.md), [decisões e dependências](17-PLANO-OPERACIONAL.md) e [validação](18-VALIDACAO.md). As instruções atuais prevalecem sobre estimativas e estados antigos. A autorização posterior permitiu implementar e publicar o código. Banco novo limitado ao plano gratuito e isolado, sem copiar a prévia. Não confundir build publicado com operação homologada.
 

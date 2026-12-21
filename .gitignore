@@ -12,3 +12,7 @@ data/backups/
 
 data/state.json
 data/.writer.lock
+data/*.json
+.env.*
+!.env.example
+.vercel/

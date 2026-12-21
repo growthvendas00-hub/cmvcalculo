@@ -5,7 +5,13 @@ const storage = require('./storage');
 const units = require('./units');
 const estoque = require('./estoque');
 const preparos = require('./preparos');
-const { error } = require('./transaction');
+const { error, current } = require('./transaction');
+const currentRevision = () => current().original._revision || 0;
+const normalizedKey = value => String(value??'').normalize('NFC').trim().replace(/\s+/g,' ').toLocaleLowerCase('pt-BR');
+const physicalOnly = model => model.linhas.every(row=>!['despesa','entrega'].includes(row.tipo));
+function checkRevision(body){
+  check(body.revisao===currentRevision(),'Os dados mudaram. Atualize o painel e confira os valores antes de continuar.',409);
+}
 
 const channels = ['Anota Aí', 'iFood', 'Chef Mio'];
 const accounts = ['dinheiro','pix','entregador','banco'];
@@ -43,6 +49,11 @@ function validDate(s) {
   check(/^\d{4}-\d{2}-\d{2}$/.test(s||'') && !Number.isNaN(Date.parse(s+'T12:00:00Z')) && new Date(s+'T12:00:00Z').toISOString().slice(0,10)===s,'Data operacional inválida.');
   return s;
 }
+function dueDate(body){
+  if(!body.vencimento)return null;
+  check(typeof body.vencimento==='string','Vencimento inválido.');
+  return validDate(body.vencimento);
+}
 function fixedForDay(db,day) {
   const cfg=db.fixos_mensais?.[day.slice(0,7)];
   if(!cfg||!cfg.dias.includes(day))return null;
@@ -52,8 +63,11 @@ function fixedForDay(db,day) {
 function open(body, actor) {
   allow(actor);
   const db=data(), day=validDate(body.data), name=label(body.nome||'Noite','Turno');
-  const existing=db.turnos.find(t=>t.data===day && t.nome===name);
-  if(existing) return existing;
+  const existing=db.turnos.find(t=>t.data===day && normalizedKey(t.nome)===normalizedKey(name));
+  if(existing){
+    check(existing.status==='aberto'&&existing.fundo===money(body.fundo,'Fundo inicial'),'Turno já cadastrado. Confira o nome, a data e o fundo.',409);
+    return existing;
+  }
   check(!db.turnos.some(t=>t.status==='aberto'),'Finalize o turno aberto antes de abrir outro.',409);
   const previousTransit=db.turnos.reduce((sum,x)=>sum+Object.values(x.vendas).reduce((n,v)=>n+(v.status==='confirmado'?(v.entregador||0):0),0)+x.caixa.reduce((n,c)=>n+(c.tipo==='transferencia'&&c.destino==='entregador'?c.valor:0)-(c.origem==='entregador'?c.valor:0),0),0);
   const t={abertura_transito:previousTransit,id:randomUUID(),data:day,nome:name,status:'aberto',responsavel:actor.nome,aberto_em:iso(),fundo:money(body.fundo,'Fundo inicial'),vendas:{},despesas:[],entregas:[],caixa:[],liquidacoes:[],fechamentos:[],estimativa:null,fixos:fixedForDay(db,day),canais_esperados:[...db.canais],modelos_esperados:db.modelos.filter(m=>m.frequencia==='diaria').map(m=>({id:m.id,nome:m.nome,versao:m.versao})),ajustes_taxa:[],contado:null};
@@ -84,7 +98,9 @@ function generate(body,actor) {
   allow(actor,['gestor','fechador','cozinha']);
   const db=data(),t=opened(db,body.turno_id),m=db.modelos.find(m=>m.id===body.modelo_id);
   check(m,'Modelo não encontrado.',404);
+  if(actor.role==='cozinha')check(physicalOnly(m),'Modelo reservado ao fechamento.',403);
   const old=db.folhas.find(f=>f.turno_id===t.id&&f.modelo_id===m.id&&f.status!=='cancelada');
+  if(old&&actor.role==='cozinha')check(physicalOnly(old.modelo),'Folha reservada ao fechamento.',403);
   if(old) return old;
   const f={id:randomUUID(),turno_id:t.id,modelo_id:m.id,data:t.data,turno:t.nome,modelo:structuredClone(m),status:'rascunho',versao:0,valores:{},publicacoes:[]};
   db.folhas.push(f);save(db,actor,'gerar_folha',f.id);return f;
@@ -150,6 +166,7 @@ function getSheet(db,id){const f=db.folhas.find(f=>f.id===id);check(f,'Folha nã
 function draft(id,body,actor) {
   allow(actor,['gestor','fechador','cozinha']);
   const db=data(),f=getSheet(db,id);opened(db,f.turno_id);
+  if(actor.role==='cozinha')check(physicalOnly(f.modelo),'Folha reservada ao fechamento.',403);
   check(f.status==='rascunho','A folha já foi publicada.',409);
   check(body.versao===f.versao,'Rascunho atualizado em outra sessão.',409);
   const values={};
@@ -287,7 +304,7 @@ function receive(body,actor,id) {
   const base=units.converterParaBase(q,unit,ing.unidade_base,ing.embalagem);
   check(amount>0&&base>0&&Number.isFinite(base),'Compra ou unidade inválida.');
   const fornecedor=label(body.fornecedor,'Fornecedor'),documento=label(body.documento,'Referência do recebimento');
-  const duplicate=db.turnos.some(x=>x.despesas.some(e=>e.tipo==='compra'&&e.fornecedor===fornecedor&&e.documento===documento&&e.ingrediente_id===ing.id));
+  const duplicate=db.turnos.some(x=>x.despesas.some(e=>e.tipo==='compra'&&e.ingrediente_id===ing.id&&normalizedKey(e.fornecedor)===normalizedKey(fornecedor)&&normalizedKey(e.documento)===normalizedKey(documento)));
   check(!duplicate,'Recebimento já registrado para este item e referência.',409);
   const old=Number(ing.estoque_atual||0),oldCost=Number(ing.custo_estoque_base??ing.custo_base??0),newCost=amount/100/base;
   check(!old||oldCost>0,'Estoque inicial sem custo. Corrija o cadastro.');
@@ -298,8 +315,8 @@ function receive(body,actor,id) {
   const result=estoque.aplicarMovimento({ingrediente_id:ing.id,tipo:'entrada',quantidade:q,unidade:unit,natureza:'compra',motivo:fornecedor+' — '+documento,turno_id:id,custo_base_evento:newCost,valor_evento_centavos:amount});
   check(!result.erro,result.erro);
   require('./cmv').propagarPreco(ing.id);preparos.recalcularPreparosComIngrediente(ing.id);
-  const e={id:randomUUID(),nome:'Compra: '+ing.nome,fornecedor,documento,ingrediente_id:ing.id,quantidade_base:base,categoria:'Estoque',tipo:'compra',valor:amount,actor:actor.id,at:iso(),movimento_id:result.movimento.id,custo_compra:newCost};t.despesas.push(e);
-  if(body.pago){check(accounts.includes(body.conta),'Conta de pagamento inválida.');t.caixa.push({id:randomUUID(),tipo:'pagamento',origem:body.conta,valor:amount,referencia:e.id,motivo:'Pagamento da compra',actor:actor.id,at:iso()});}
+  const e={id:randomUUID(),nome:'Compra: '+ing.nome,fornecedor,documento,ingrediente_id:ing.id,quantidade_base:base,categoria:'Estoque',tipo:'compra',valor:amount,actor:actor.id,at:iso(),movimento_id:result.movimento.id,custo_compra:newCost,vencimento:body.pago?null:dueDate(body)};t.despesas.push(e);
+  if(body.pago){check(body.pago===true&&['dinheiro','pix','banco'].includes(body.conta),'Conta de pagamento inválida.');t.caixa.push({id:randomUUID(),tipo:'pagamento',origem:body.conta,valor:amount,referencia:e.id,motivo:'Pagamento da compra',actor:actor.id,at:iso()});}
   save(db,actor,'recebimento',e.id);return e;
 }
 function returnPurchase(body,actor,id) {
@@ -320,8 +337,9 @@ function returnPurchase(body,actor,id) {
 }
 function expense(body,actor,id) {
   allow(actor);const db=data(),t=opened(db,id);check(db.categorias.includes(body.categoria),'Categoria inválida.');
-  check(['variavel','operacional','financeira','compra','fixo'].includes(body.tipo),'Natureza inválida.');
+  check(['variavel','operacional','financeira','fixo'].includes(body.tipo),'Natureza inválida. Registre compras em Recebimentos.');
   const e={id:randomUUID(),nome:label(body.nome),categoria:body.categoria,tipo:body.tipo,valor:money(body.valor),actor:actor.id,at:iso()};check(e.valor>0,'Informe um valor positivo.');
+  e.vencimento=dueDate(body);
   t.despesas.push(e);save(db,actor,'despesa',e.id);return e;
 }
 function driverFor(db,name){
@@ -336,6 +354,7 @@ function delivery(body,actor,id){
   const driver=driverFor(db,body.nome);check(!t.entregas.some(e=>e.entregador_id===driver.id||e.nome.toLowerCase()===driver.nome.toLowerCase()),'Entregador já registrado neste turno.');
   const d={id:randomUUID(),entregador_id:driver.id,nome:driver.nome,custodia:money(body.custodia||'0'),corridas,diaria:money(body.diaria||'0'),por_corrida:money(body.por_corrida||'0'),adicional:money(body.adicional||'0'),actor:actor.id,at:iso()};
   d.valor=d.diaria+d.por_corrida*corridas+d.adicional;check(Number.isSafeInteger(d.valor),'Valor excede o limite.');
+  d.vencimento=dueDate(body);
   t.entregas.push(d);save(db,actor,'entrega',d.id);return d;
 }
 function cash(body,actor,id) {
@@ -344,7 +363,7 @@ function cash(body,actor,id) {
   check(['suprimento','retirada','transferencia','pagamento'].includes(type),'Tipo de movimento inválido.');
   const c={id:randomUUID(),tipo:type,valor:amount,origem:body.origem,destino:body.destino,referencia:body.referencia||null,motivo:label(body.motivo),actor:actor.id,at:iso()};
   if(type!=='suprimento')check(accounts.includes(c.origem),'Conta de origem inválida.');
-  if(type==='suprimento') {check(accounts.includes(c.destino),'Conta de destino inválida.');c.origem=null;}
+  if(type==='suprimento') {check(accounts.includes(c.destino)&&c.destino!=='entregador','Conta de destino inválida.');c.origem=null;}
   if(type==='transferencia')check(accounts.includes(c.destino)&&c.destino!==c.origem,'Conta de destino inválida.');
   if(c.origem==='entregador'||(c.tipo==='transferencia'&&c.destino==='entregador')){
     const assigned=db.turnos.flatMap(x=>x.entregas).find(e=>e.id===c.referencia);
@@ -407,6 +426,8 @@ function voidFinance(body,actor,id) {
 }
 function review(body,actor,id){
   allow(actor);const db=data(),t=opened(db,id);
+  checkRevision(body);
+  t.revisao_conferida=currentRevision()+1;
   t.contado=money(body.contado,'Caixa físico',true);t.justificativa=String(body.justificativa||'').slice(0,300);
   t.estimativa=money(body.estimativa,'Estimativa restante',true);
   t.fixos=money(body.fixos,'Fixos apropriados',true);t.despesa_financeira_confirmada=!!body.despesa_financeira_confirmada;
@@ -434,8 +455,9 @@ function calculate(t,db) {
     if(m.folha_id){const f=sheets.find(f=>f.id===m.folha_id);if(f&&!f.publicacoes.filter(p=>!p.retificacao).some(p=>p.movimentos.includes(m.id)))return false;}
     return true;
   });
+  const lastByItem=new Map(activeMoves.map(m=>[m.ingrediente_id,m]));
   const reliable=matched.filter(i=>{
-    const last=activeMoves.filter(m=>m.ingrediente_id===i.id).at(-1);
+    const last=lastByItem.get(i.id);
     return last?.tipo==='contagem'&&last.natureza==='contagem';
   });
   const measuredIds=new Set(reliable.map(i=>i.id));
@@ -451,7 +473,7 @@ function calculate(t,db) {
     const value=Number.isSafeInteger(m.valor_movimento_centavos)?-m.valor_movimento_centavos:(Math.round(q*cost*100)||0);
     if(measuredIds.has(m.ingrediente_id))measured+=value;else known+=value;
     if(m.natureza==='perda')loss+=value;
-    if(q)sources.push({id:m.id,ingrediente_id:m.ingrediente_id,quantidade:q,nome:m.ingrediente_nome,valor:value,tipo:m.natureza||m.tipo,motivo:m.motivo,medido:measuredIds.has(m.ingrediente_id)});
+    if(q)sources.push({id:m.id,ingrediente_id:m.ingrediente_id,base:m.unidade_base,quantidade:q,nome:m.ingrediente_nome,valor:value,tipo:m.natureza||m.tipo,motivo:m.motivo,medido:measuredIds.has(m.ingrediente_id)});
   }
   if(reliable.length!==ingredients.length || !ingredients.length || !t.estoque_completo)pending.push('Cobertura do CMV incompleta');
   if(measured<0||known<0)pending.push('Divergência positiva de estoque: conferir entradas');
@@ -481,9 +503,24 @@ function calculate(t,db) {
   if(diff===null)pending.push('Caixa físico não contado');
   else if(diff!==0&&!t.justificativa)pending.push('Justificar diferença de caixa');
   if(transit!==0)pending.push('Dinheiro em trânsito com entregadores');
+  // Índices efêmeros. Preservar a ordem dos eventos para escolher a última taxa.
+  const cashById=new Map(),feesByLot=new Map(),paidByLot=new Map();
+  const lot=(turn,channel,method)=>JSON.stringify([turn,channel,method]);
+  for(const shift of db.turnos){
+    for(const movement of shift.caixa){
+      if(!movement.referencia)continue;
+      if(!cashById.has(movement.referencia))cashById.set(movement.referencia,[]);
+      cashById.get(movement.referencia).push(movement);
+    }
+    for(const a of shift.ajustes_taxa||[])feesByLot.set(lot(a.origem,a.canal,a.meio),a);
+    for(const entry of shift.liquidacoes){
+      const key=lot(entry.origem,entry.canal,entry.meio);
+      paidByLot.set(key,(paidByLot.get(key)||0)+(entry.alocado??entry.valor));
+    }
+  }
   const courierAccounts=db.turnos.flatMap(origin=>origin.entregas.map(e=>{
     const recebidos=e.custodia||0;
-    const transfers=db.turnos.flatMap(x=>x.caixa).filter(c=>c.referencia===e.id);
+    const transfers=cashById.get(e.id)||[];
     const suprimentos=transfers.filter(c=>c.tipo==='transferencia'&&c.destino==='entregador').reduce((sum,c)=>sum+c.valor,0);
     const accounted=transfers.filter(c=>c.origem==='entregador').reduce((sum,c)=>sum+c.valor,0);
     return {id:e.id,data:origin.data,nome:e.nome,recebidos,suprimentos,prestado:accounted,saldo:recebidos+suprimentos-accounted};
@@ -492,20 +529,37 @@ function calculate(t,db) {
   if(t.liquidacoes.some(l=>l.diferenca))pending.push('Repasse com divergência registrada');
   const received=t.liquidacoes.reduce((s,l)=>s+l.valor,0)+sum('dinheiro')+sum('pix')+sum('entregador');
   const receivables=db.turnos.flatMap(origin=>Object.entries(origin.vendas).filter(([,v])=>v.status==='confirmado').flatMap(([name,v])=>['cartao','plataforma'].map(meio=>{
-    const adjustment=db.turnos.flatMap(x=>x.ajustes_taxa||[]).filter(a=>a.origem===origin.id&&a.canal===name&&a.meio===meio).at(-1);
+    const adjustment=feesByLot.get(lot(origin.id,name,meio));
     const previsto=(meio==='cartao'?v.cartao:v.plataforma)-(adjustment?.taxa_real??(meio==='cartao'?v.taxa_pagamento:v.taxa));
-    const baixado=db.turnos.flatMap(x=>x.liquidacoes).filter(l=>l.origem===origin.id&&l.canal===name&&l.meio===meio).reduce((a,l)=>a+(l.alocado??l.valor),0);
+    const baixado=paidByLot.get(lot(origin.id,name,meio))||0;
     return {turno_id:origin.id,data:origin.data,canal:name,meio,previsto,baixado,saldo:previsto-baixado};
   }))).filter(x=>x.previsto>0);
-  const payables=db.turnos.flatMap(origin=>[...origin.despesas,...origin.entregas].map(e=>({id:e.id,data:origin.data,nome:e.nome,valor:e.valor,saldo:e.valor-db.turnos.flatMap(x=>x.caixa).filter(c=>c.referencia===e.id).reduce((s,c)=>s+(c.tipo==='pagamento'?c.valor:c.tipo==='reembolso'?-c.valor:0),0)})));
+  const payables=db.turnos.flatMap(origin=>[...origin.despesas,...origin.entregas].map(e=>({id:e.id,data:origin.data,nome:e.nome,vencimento:e.vencimento||null,documento:e.documento,fornecedor:e.fornecedor,valor:e.valor,saldo:e.valor-(cashById.get(e.id)||[]).reduce((s,c)=>s+(c.tipo==='pagamento'?c.valor:c.tipo==='reembolso'?-c.valor:0),0)})));
   return {mix:t.mix||null,bruto,liquido,cmv,medido:measured,consumo_registrado:known,estimativa:t.estimativa,coverage:{count:reliable.length,total:ingredients.length},complete,loss,fees,deliveryCost,variaveis,margem,fixos:t.fixos,operacional,final,drawer,contado:t.contado,diff,transit,flow,received,courierAccounts,receivables,payables,receber:receivables.reduce((s,r)=>s+r.saldo,0),pagar:payables.reduce((s,r)=>s+r.saldo,0),balance,pending:[...new Set(pending)],sources,composition:{vendas:t.vendas,despesas:t.despesas,entregas:t.entregas,caixa:t.caixa,liquidacoes:t.liquidacoes,ajustes_taxa:t.ajustes_taxa||[]}};
+}
+// O razão completo permanece em cada turno de origem. Um novo fechamento
+// conserva contas em aberto e os títulos envolvidos no próprio expediente.
+function closingSnapshot(summary,shift){
+  const touched=new Set([...shift.despesas,...shift.entregas].map(entry=>entry.id));
+  for(const c of shift.caixa)if(c.referencia)touched.add(c.referencia);
+  const touchedLots=new Set([...shift.liquidacoes,...(shift.ajustes_taxa||[])]
+    .map(e=>JSON.stringify([e.origem,e.canal,e.meio])));
+  const keepAccount=e=>e.saldo!==0||touched.has(e.id);
+  return structuredClone({...summary,
+    payables:summary.payables.filter(keepAccount),
+    courierAccounts:summary.courierAccounts.filter(keepAccount),
+    receivables:summary.receivables.filter(e=>e.saldo!==0||e.turno_id===shift.id||
+      touchedLots.has(JSON.stringify([e.turno_id,e.canal,e.meio])))
+  });
 }
 function close(body,actor,id){
   allow(actor);const db=data(),t=getTurn(db,id);
   if(t.status==='publicado') return t.fechamentos.at(-1);
+  checkRevision(body);
+  check(t.revisao_conferida===currentRevision(),'Salve a conferência novamente após a última alteração.',409);
   const summary=calculate(t,db);
   if(summary.pending.length){allow(actor,['gestor']);check(body.provisorio===true,'Existem pendências. Solicite publicação provisória ao gestor.');label(body.motivo,'Motivo do fechamento provisório');}
-  const revision={id:randomUUID(),versao:t.fechamentos.length+1,at:iso(),actor:actor.id,nome:actor.nome,provisorio:summary.pending.length>0,motivo:String(body.motivo||''),resultado:structuredClone(summary)};
+  const revision={id:randomUUID(),versao:t.fechamentos.length+1,at:iso(),actor:actor.id,nome:actor.nome,provisorio:summary.pending.length>0,motivo:String(body.motivo||''),resultado:closingSnapshot(summary,t)};
   t.fechamentos.push(revision);t.fechado_em=revision.at;t.status='publicado';save(db,actor,'fechar',id);return revision;
 }
 function reopen(body,actor,id){
@@ -518,12 +572,12 @@ function reopen(body,actor,id){
 function overview(actor){
   allow(actor,['gestor','fechador','cozinha']);const db=data();
   const t=db.turnos.find(t=>t.status==='aberto')||db.turnos.at(-1)||null;
-  const results=db.turnos.filter(x=>x.fechamentos.length).map(x=>{const revision=x.fechamentos.at(-1);return {...revision,id:x.id,fechamento_id:revision.id,data:x.data,nome:x.nome,responsavel:revision.nome,revisoes:x.fechamentos.slice(0,-1)};});
+  const results=db.turnos.filter(x=>x.status==='publicado'&&x.fechamentos.length).map(x=>{const revision=x.fechamentos.at(-1);return {...revision,id:x.id,fechamento_id:revision.id,data:x.data,nome:x.nome,responsavel:revision.nome,revisoes:x.fechamentos.slice(0,-1)};});
   const ingredientes=storage.listarIngredientes().map(({id,nome,unidade_base,estoque_atual,embalagem,receita,custo_base,categoria,estoque_minimo})=>
     ({id,nome,unidade_base,estoque_atual,embalagem,receita:!!receita,categoria,estoque_minimo,...(actor.role==='cozinha'?{}:{custo_base})}));
-  if(actor.role==='cozinha')return {ingredientes,turno:t?{id:t.id,data:t.data,nome:t.nome,status:t.status}:null,modelos:db.modelos,folhas:db.folhas.filter(f=>f.turno_id===t?.id),ator:actor};
+  if(actor.role==='cozinha')return {ingredientes,turno:t?{id:t.id,data:t.data,nome:t.nome,status:t.status}:null,modelos:db.modelos.filter(physicalOnly),folhas:db.folhas.filter(f=>f.turno_id===t?.id&&physicalOnly(f.modelo)),ator:actor};
   const fichas=actor.role==='gestor'?storage.listarFichas().map(({cmv_cache,...f})=>f):[];
   return {ingredientes,fichas,fornecedores:storage.listarFornecedores(),estoque:actor.role==='gestor'?estoque.panorama():undefined,turno:t,fixos_mensais:db.fixos_mensais||{},entregadores:db.entregadores,modelos:db.modelos,folhas:db.folhas.filter(f=>f.turno_id===t?.id),canais:db.canais,categorias:db.categorias,resultado:t?(t.status==='publicado'?t.fechamentos.at(-1).resultado:calculate(t,db)):null,historico:results,auditoria:actor.role==='gestor'?(db.audit||[]).slice(-100).reverse():undefined,ator:actor};
 }
-module.exports={mix,inventory,voidFinance,receive,returnPurchase,stockException,cancelSheet,open,template,generate,draft,publishSheet,rectifySheet,config,channel,expense,delivery,cash,settle,review,close,reopen,overview,money,quantity,calculate};
+module.exports={closingSnapshot,mix,inventory,voidFinance,receive,returnPurchase,stockException,cancelSheet,open,template,generate,draft,publishSheet,rectifySheet,config,channel,expense,delivery,cash,settle,review,close,reopen,overview,money,quantity,calculate};
 

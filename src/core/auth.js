@@ -13,7 +13,7 @@ const crypto = require('crypto');
 const storage = require('./storage');
 
 const COOKIE_NAME = 'cmv_sessao';
-const SESSAO_DURACAO_MS = 30 * 24 * 60 * 60 * 1000; // 30 dias
+const SESSAO_DURACAO_MS = 12 * 60 * 60 * 1000;
 
 // ─── Senha ──────────────────────────────────────────────────────
 function hashSenha(senha, saltHex) {
@@ -93,7 +93,7 @@ function payloadValido(token) {
   } catch { return false; }
   try {
     const p = JSON.parse(payloadStr);
-    return typeof p.exp === 'number' && p.exp > Date.now() ? p : false;
+    return Number.isFinite(p.iat) && p.iat + SESSAO_DURACAO_MS > Date.now() && typeof p.exp === 'number' && p.exp > Date.now() ? p : false;
   } catch { return false; }
 }
 
@@ -128,7 +128,7 @@ function lerCookies(req) {
 }
 
 function isHttps(req) {
-  return !!(req.secure || (req.headers && req.headers['x-forwarded-proto'] === 'https'));
+  return !!(process.env.VERCEL || req.secure || (req.headers && req.headers['x-forwarded-proto'] === 'https'));
 }
 
 function listarUsuarios() {

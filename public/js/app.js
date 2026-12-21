@@ -2009,6 +2009,8 @@ const Auth = {
   async iniciar() {
     try {
       const s = await API.get('/auth/status');
+      document.getElementById('activation').hidden=!s.setupProtegido;
+      document.getElementById('setup-code').required=!!s.setupProtegido;
       if (s.autenticado) return Auth._entrar();
       Auth._erro('');
       Auth._mostrar(s.configurado ? 'login' : 'setup');
@@ -2030,7 +2032,7 @@ const Auth = {
     const s2 = document.getElementById('setup-senha2').value;
     if (s1.length < 8) return Auth._erro('A senha precisa de ao menos 8 caracteres.');
     if (s1 !== s2) return Auth._erro('As senhas não conferem.');
-    try { await API.post('/auth/setup', { senha: s1, nome: document.getElementById('setup-nome').value }); Auth._erro(''); Auth._entrar(); }
+    try { await API.post('/auth/setup', { codigo:document.getElementById('setup-code').value, senha: s1, nome: document.getElementById('setup-nome').value }); document.getElementById('gate-setup').reset(); Auth._erro(''); Auth._entrar(); }
     catch (err) { Auth._erro(err.erro || 'Erro ao criar senha.'); }
   },
   async login(e) {
@@ -2040,7 +2042,9 @@ const Auth = {
     catch (err) { Auth._erro(err.erro || 'Senha incorreta.'); }
   },
   async logout() {
-    try { await API.post('/auth/logout'); } catch {}
+    try { await API.post('/auth/logout'); }
+    catch {Auth.exigirLogin();Auth._erro('Não foi possível encerrar a sessão no servidor. Feche o navegador e tente de novo com conexão.');return;}
+    for(const key of Object.keys(sessionStorage))if(key.startsWith('sheet:'))sessionStorage.removeItem(key);
     location.reload();
   },
   abrirTrocaSenha() {
@@ -2204,7 +2208,7 @@ const Auditoria = {
     resumo.innerHTML = '<div class="resumo-card"><div class="valor">…</div><div class="label">Verificando</div></div>';
     lista.innerHTML = '';
     let data;
-    try { data = await API.get('/auditoria'); } catch (e) { lista.innerHTML = `<p class="empty">${(e&&e.erro)||'Erro ao verificar.'}</p>`; resumo.innerHTML=''; return; }
+    try { data = await API.get('/auditoria'); } catch (e) { lista.textContent=e?.erro||'Erro ao verificar.'; resumo.textContent=''; return; }
     Auditoria._ultimo = data;
     const r = data.resumo;
 

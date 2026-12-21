@@ -18,6 +18,15 @@ header {background:#fff;padding:18px clamp(16px,4vw,48px);border-bottom:1px soli
 .btn-secondary {background:white;color:var(--text);border:1px solid #bdcbc1;min-height:44px;border-radius:6px;padding:10px 15px;}
 button:disabled {opacity:.55;cursor:wait;}
 button[hidden], [hidden]{display:none!important;}
+.check-progress,.check-note{background:#edf6ee;color:#1b5739;border-left:4px solid #388359;border-radius:6px;padding:12px 14px;font-size:.91rem;line-height:1.5;font-variant-numeric:tabular-nums}
+.check-progress{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.check-progress label,.op-investigate summary{cursor:pointer;display:flex;gap:8px;align-items:center;min-height:44px}
+.check-progress input{width:20px;height:20px;accent-color:#23613f}
+.check-note.attention{background:#fff4dc;color:#834307;border-color:#c67915}
+.op-sheet-row.check-missing{box-shadow:inset 3px 0 #da8a22}
+.op-investigate summary{display:list-item;line-height:1.5;padding:12px 0;color:#235a40;font-weight:700}
+.op-investigate{margin:12px 0;border-block:1px solid var(--border)}
+.op-form button:disabled{opacity:.55;cursor:not-allowed}
 .btn-header {color:#163a29;background:#eef2ee;border-color:#d7ddd6;}
 .gate {background:#edf1ed;}
 .gate-box {background:#fff;color:#182b22;border:1px solid var(--border);box-shadow:var(--shadow);}

@@ -20,6 +20,7 @@
     <form id="gate-setup" class="gate-form hidden" onsubmit="Auth.setup(event)">
       <p class="gate-sub">Primeiro acesso — crie a senha da sua hamburgueria.</p>
       <label class="op-field"><span>Nome do responsável</span><input id="setup-nome" placeholder="Gestor" autocomplete="name" /></label>
+      <label class="op-field" id="activation" hidden><span>Código de ativação do gestor</span><input id="setup-code" type="password" autocomplete="off" /></label>
       <input id="setup-senha" type="password" placeholder="Crie uma senha" autocomplete="new-password" />
       <input id="setup-senha2" type="password" placeholder="Repita a senha" autocomplete="new-password" />
       <button type="submit" class="btn-primary">Criar senha e entrar</button>
@@ -1271,10 +1272,12 @@
 <div id="tooltip" class="tooltip-flutuante hidden"></div>
 <div id="toast" class="toast hidden"></div>
 
+<script src="js/analise.js"></script>
 <script src="js/operacao.js"></script>
 <script src="js/custos.js"></script>
 <script src="js/completo.js"></script>
 <script src="js/studio.js"></script>
 <script src="js/app.js"></script>
+<script src="js/conferencia.js"></script>
 </body>
 </html>

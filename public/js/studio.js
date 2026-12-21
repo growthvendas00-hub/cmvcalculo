@@ -148,7 +148,7 @@ const Studio = {
     ref.disabled=!driver&&type!=='pagamento';ref.closest('label').hidden=ref.disabled;
     ref.required=!ref.disabled;
     const records=driver?r.courierAccounts:r.payables.filter(x=>x.saldo>0);
-    ref.replaceChildren(new Option(records.length?'Selecione':driver?'Registre um entregador':'Sem obrigações em aberto',''),...records.map(i=>new Option(i.nome+' · '+Operacao.money(i.saldo),i.id)));
+    ref.replaceChildren(new Option(records.length?'Selecione':driver?'Registre um entregador':'Sem obrigações em aberto',''),...records.map(i=>new Option([i.nome,i.fornecedor,i.documento,i.data].filter(Boolean).join(' · ')+' · '+Operacao.money(i.saldo),i.id)));
     if(records.some(i=>i.id===was))ref.value=was;
   },
   hydrate(){
@@ -246,7 +246,7 @@ const Studio = {
       '<p class="op-muted">Embalagem extra da ficha · '+o.money(m.embalagem)+' fora do comparativo. Venda a preço de ficha · '+o.money(m.venda)+'. Custos de compra, perdas, consumo interno e itens fora da ficha também afetam a diferença.</p>'+
       (!full?'<p class="warn">Comparação parcial. Confira o mix, a abertura, a contagem final e o estoque no fechamento.</p>':
         (r.medido>m.insumos?'<p class="warn">Consumo acima da ficha · '+o.money(r.medido-m.insumos)+' a mais. Perdas já incluídas no consumo · '+o.money(r.loss)+'.</p>':''))+
-      o.table(rows,[['nome','Item da ficha'],['expected','Previsto'],['real','Medido'],['diff','Diferença']])+
+      o.table(rows,[['nome','Item da ficha'],['expected','Previsto'],['real','Medido'],['diff','Diferença']])+Conferencia.deviation(r)+
       '<details><summary>Vendas por produto</summary>'+o.table(m.itens,[['nome','Produto'],['qtd','Vendidos'],['insumos','Insumos / un','money'],['embalagem','Embalagem / un','money']])+'</details>');
   },
   mix(){

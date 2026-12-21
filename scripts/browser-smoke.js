@@ -1,4 +1,5 @@
 'use strict';
+for(const key of ['STUDIO_REDIS_URL','STUDIO_REDIS_TOKEN','STUDIO_SETUP_CODE','VERCEL_ENV'])delete process.env[key];
 // Verificação manual/automatizada do navegador. Executar por npm run test:browser após instalar Playwright localmente.
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {chromium}=require(process.env.STUDIO_PLAYWRIGHT||'playwright');
@@ -23,7 +24,12 @@ await page.locator('[data-form=model] .op-grid [name=nome]').fill('Contagem da b
 await page.locator('[data-action=add-row]').click();await page.locator('.op-model-row').nth(1).locator('[name=ingrediente_id]').selectOption('carne');await page.locator('.op-model-row').nth(1).locator('[name=unidade]').selectOption('kg');
 await page.getByRole('button',{name:'Salvar modelo'}).click();await page.getByRole('button',{name:'Gerar folha'}).waitFor();await page.getByRole('button',{name:'Gerar folha'}).click();
 await page.locator('[data-form=sheet]').waitFor();assert.equal(await page.locator('[data-form=sheet] [name=valor]').first().inputValue(),'');
-await page.locator('[data-form=sheet] [name=valor]').first().fill('0');await page.locator('[data-form=sheet] [name=valor]').nth(1).fill('12');
+await page.locator('[data-form=sheet] [name=valor]').first().fill('0');
+await page.locator('#only-missing').check();
+assert.equal(await page.locator('[data-line]:visible').count(),1);
+await page.locator('[data-form=sheet] [name=valor]').nth(1).fill('12');
+assert.equal(await page.locator('[data-line]:visible').count(),2);
+assert.match(await page.locator('.check-progress').innerText(),/0 pendente/);
 await page.getByRole('button',{name:'Salvar rascunho'}).click();await page.waitForTimeout(600);
 await page.screenshot({path:path.join(out,'studio-transcricao-desktop.png'),fullPage:true});
 await page.evaluate(()=>{window.print=()=>{};});
@@ -37,7 +43,10 @@ await page.setViewportSize({width:1024,height:768});
 const anota=page.locator('form[data-channel="Anota Aí"]');
 await anota.locator('[name=fonte]').fill('Relatório teste');
 await anota.locator('[name=bruto]').fill('100');
+await anota.locator('[name=dinheiro]').fill('90');
+assert.match(await anota.locator('.check-note').innerText(),/Faltam.*10,00/);
 await anota.locator('[name=dinheiro]').fill('100');
+assert.match(await anota.locator('.check-note').innerText(),/Valores coincidem/);
 await anota.locator('[name=exclusivo]').check();
 await anota.locator('[name=zeros_confirmados]').check();
 await anota.getByRole('button',{name:'Salvar canal'}).click();
@@ -51,6 +60,7 @@ for(const name of ['iFood','Chef Mio']){
 }
 await page.locator('[data-screen=fechar]').click();await page.getByRole('heading',{name:'Checklist do turno'}).waitFor();await page.setViewportSize({width:1024,height:768});
 const review=page.locator('[data-form=review]');
+assert.ok(await page.locator('[data-form=close] button').isDisabled());
 await review.locator('[name=contado]').fill('200');
 await review.locator('[name=estimativa]').fill('0');
 await review.locator('[name=fixos]').fill('5');
@@ -68,6 +78,10 @@ await page.getByRole('heading',{name:'Resultados e histórico'}).waitFor();
 await page.waitForFunction(()=>Operacao.state.historico.length===1);
 assert.equal(await page.evaluate(()=>Operacao.state.historico[0].resultado.bruto),10000);
 assert.equal(await page.evaluate(()=>Operacao.state.historico[0].resultado.drawer),20000);
+await page.getByRole('heading',{name:'Da venda ao valor após taxas'}).waitFor();
+await page.getByRole('heading',{name:/Cardápio · volume/}).waitFor();
+await page.locator('#op-report-period').selectOption('all');
+await page.getByText(/Inclui 1 fechamento/).first().waitFor();
 await page.screenshot({path:path.join(out,'studio-resultados-tablet.png'),fullPage:true});
 await page.locator('.tab[data-tab=ingredientes]').click();
 await page.getByRole('heading',{name:'Matriz de Ingredientes'}).waitFor();

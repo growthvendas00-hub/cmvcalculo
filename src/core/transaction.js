@@ -9,8 +9,11 @@ const directory = path.resolve(process.env.CMV_DATA_DIR || path.join(__dirname, 
 const snapshot = path.join(directory, 'state.json');
 const context = new AsyncLocalStorage();
 const key = 'cmv:db';
-const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+// Nunca combinar a URL de um provedor com a credencial de outro.
+const dedicated = process.env.VERCEL_ENV==='production' || process.env.STUDIO_REDIS_URL || process.env.STUDIO_REDIS_TOKEN;
+const legacy = process.env.KV_REST_API_URL || process.env.KV_REST_API_TOKEN;
+const url = dedicated ? process.env.STUDIO_REDIS_URL : legacy ? process.env.KV_REST_API_URL : process.env.UPSTASH_REDIS_REST_URL;
+const token = dedicated ? process.env.STUDIO_REDIS_TOKEN : legacy ? process.env.KV_REST_API_TOKEN : process.env.UPSTASH_REDIS_REST_TOKEN;
 const redis = url && token ? new (require('@upstash/redis').Redis)({ url, token, automaticDeserialization: false }) : null;
 
 function error(message, status = 400) {
@@ -53,7 +56,7 @@ async function load() {
     if (!db || typeof db !== 'object' || Array.isArray(db)) throw error('Estado inválido no KV.', 503);
     return { db:validateState(db), raw };
   }
-  if (process.env.VERCEL || url || token) throw error('Armazenamento durável não configurado.', 503);
+  if (process.env.VERCEL || dedicated || url || token) throw error('Armazenamento durável não configurado.', 503);
   const db = readJson(snapshot, null);
   if (db !== null) {
     if (!db || typeof db !== 'object' || !Number.isSafeInteger(db._revision)) throw error('Snapshot inválido.', 503);
@@ -141,12 +144,12 @@ async function middleware(req, res, next) {
               }
               await commit(tx);
               if (tx.dirty) {
-                try { await dailyBackup(tx.db); } catch (e) { console.error('Backup diário:', e.message); }
+                try { await dailyBackup(tx.db); } catch { console.error('Backup diário indisponível.'); }
               }
             }
             json(body);
           } catch (e) {
-            console.error('Gravação:', e.message);
+            console.error('Gravação não confirmada.');
             res.removeHeader('Set-Cookie');
             res.status(e.status || 503);
             json({ erro: e.status ? e.message : 'Não foi possível confirmar a gravação. Tente novamente com a mesma operação.' });
@@ -157,7 +160,7 @@ async function middleware(req, res, next) {
       next();
     });
   } catch (e) {
-    console.error('Leitura:', e.message);
+    console.error('Falha de leitura do armazenamento.');
     res.status(e.status || 503).json({ erro: 'Armazenamento indisponível ou inválido. Nenhuma operação foi registrada.' });
   }
 }

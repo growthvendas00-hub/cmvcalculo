@@ -40,6 +40,8 @@ const Operacao = {
     try {
       const state=await this.request('GET','/operacao/');
       if(this.version!==version)return;
+      // Em estação compartilhada, a troca de usuário em outra aba invalida a tela antiga.
+      if(this.state?.ator&&this.state.ator.id!==state.ator.id){location.reload();return;}
       this.state=state;this.ingredients=state.ingredientes;this.stale=false;this.loadedAt=Date.now();
       const actor=this.state.ator;
       Status.set(true);
@@ -57,7 +59,7 @@ const Operacao = {
     this.screen=screen;this.sheet=null;this.model=null;
     const target=document.querySelector('.tab[data-screen="'+screen+'"]');
     Studio.highlight(target);
-    if(this.state&&!this.stale&&Date.now()-this.loadedAt<60000)this.render();
+    if(this.state&&!this.stale&&Date.now()-this.loadedAt<60000&&screen!=='fechar')this.render();
     else{
       document.querySelector('#ops-root').innerHTML='<h2>'+this.escape(target.querySelector('span').textContent)+'</h2><p>Atualizando dados…</p>';
       return this.load(screen);
@@ -72,13 +74,14 @@ const Operacao = {
     else if(this.screen==='usuarios') content+=this.users();
     else if(this.screen==='relatorios') content+=this.reports();
     else if(this.screen==='folhas') content+=(!this.model&&!this.sheet&&ator.role!=='cozinha'?Studio.inventoryBar():'')+this.sheets();
-    else if(this.screen==='hoje')content+=Studio.home()+this.home();
+    else if(this.screen==='hoje')content+=Studio.home()+this.home()+Conferencia.agenda(r)+(Studio.manager?Conferencia.shopping(this.ingredients):'');
     else if(!t||t.status!=='aberto')content+=this.panel('Turno necessário','<p class="op-muted">Abra um turno para registrar novos fatos.</p>'+this.button('Ir para Hoje','go:hoje'));
     else if(this.screen==='receber')content+=this.receiving();
     else if(this.screen==='financeiro')content+=this.financial();
     else if(this.screen==='fechar')content+=this.closing();
     document.getElementById('ops-root').innerHTML=content;
     Studio.hydrate();
+    Conferencia.mount();
     if(this.screen==='usuarios')this.loadUsers();
   },
   home() {
@@ -121,7 +124,7 @@ const Operacao = {
   types(type){return {abertura:'Abertura',contagem:'Contagem final',perda:'Perda',consumo:'Consumo / extra',producao:'Produção',despesa:'Despesa',entrega:'Entregas'}[type];},
   sheetForm(f) {
     const draftKey=this.draftKey(f);
-    let local={};try{local=JSON.parse(localStorage.getItem(draftKey)||'{}')}catch{}
+    let local={};try{local=JSON.parse(sessionStorage.getItem(draftKey)||localStorage.getItem(draftKey)||'{}')}catch{}
     const values=f.status==='rascunho'?{...f.valores,...local}:f.valores;
     const locked=f.status!=='rascunho', canPublish=this.state.ator.role!=='cozinha';
     const rows=f.modelo.linhas.map(r=>{
@@ -176,7 +179,7 @@ const Operacao = {
       this.panel('Despesas e custos',this.form('expense','<div class="op-grid three">'+this.input('nome','Descrição','','required')+this.select('categoria','Categoria',categorias)+this.select('tipo','Natureza',[['variavel','Variável'],['operacional','Despesa operacional'],['financeira','Financeira / tributos finais'],['fixo','Fixo (obrigação)']])+this.input('valor','Valor (R$)','','inputmode="decimal" required')+'</div>','Registrar despesa')+this.table(t.despesas,[['nome','Descrição'],['tipo','Natureza'],['valor','Valor','money']]))+
       this.panel('Caixa e pagamentos',this.form('cash','<div class="op-grid three">'+this.select('tipo','Movimento',[['pagamento','Pagar obrigação'],['suprimento','Suprimento'],['retirada','Sangria / retirada'],['transferencia','Transferência / acerto']])+this.select('origem','Sai de',acct)+this.select('destino','Entra em',[['','Não se aplica'],...acct])+this.select('referencia','Obrigação / entregador', [['','Selecionar'],...obligations.map(o=>[o.id,o.nome+' · '+this.money(o.saldo)]),...(r.courierAccounts||[]).filter(c=>c.saldo>0&&!obligations.some(o=>o.id===c.id)).map(c=>[c.id,c.nome+' · trânsito '+this.money(c.saldo)])])+this.input('valor','Valor (R$)','','inputmode="decimal" required')+this.input('motivo','Motivo','','required')+'</div>','Registrar movimento')+this.table(t.caixa,[['tipo','Movimento'],['motivo','Motivo'],['valor','Valor','money']])+'<div class="op-total">Caixa esperado <b>'+this.money(r.drawer)+'</b> · Em trânsito <b>'+this.money(r.transit)+'</b></div>')+
       this.panel('Recebíveis e conciliação',this.form('settle','<div class="op-grid three">'+this.select('lote','Lote em aberto',[['','Selecione'],...r.receivables.filter(e=>e.saldo>0).map(e=>[JSON.stringify([e.turno_id,e.canal,e.meio]),e.data+' · '+e.canal+' · '+e.meio+' · '+this.money(e.saldo)])])+this.input('valor','Valor recebido','','inputmode="decimal" required')+this.input('referencia','Referência do extrato','','required')+this.input('alocado','Previsto baixado (se diferente)','','inputmode="decimal"')+this.input('motivo','Motivo da diferença')+this.input('taxa_real','Taxa efetiva (se corrigida)','','inputmode="decimal"')+this.input('motivo_taxa','Motivo da correção da taxa')+'</div>','Confirmar recebimento')+this.table(r.receivables,[['data','Data'],['canal','Canal'],['meio','Meio'],['previsto','Previsto','money'],['saldo','Em aberto','money']]))+
-      this.panel('Obrigações em aberto',this.table(obligations,[['data','Data'],['nome','Descrição'],['valor','Devido','money'],['saldo','Saldo','money']]))+
+      Conferencia.agenda(r,true)+
       (this.state.ator.role==='gestor'?this.panel('Retificação financeira',this.form('void-finance','<div class="op-grid two">'+this.select('registro','Registro a retificar',[['','Selecione'],...['despesas','entregas','caixa','liquidacoes'].flatMap(c=>t[c].filter(e=>!e.folha_id&&e.tipo!=='compra').map(e=>[JSON.stringify([c,e.id]),(e.nome||e.motivo||e.referencia||c)+' · '+this.money(e.valor)]))])+this.input('motivo','Motivo','','required')+'</div>','Retificar registro'))+this.panel('Configurações',this.form('config','<div class="op-grid two">'+this.input('canal','Adicionar canal')+this.input('categoria','Adicionar categoria')+'</div>')+this.form('config','<div class="op-grid three">'+this.input('competencia','Mês de apropriação',this.date().slice(0,7),'type="month"')+this.input('total_fixo','Total mensal (vazio usa Custos Fixos)','','inputmode="decimal"')+this.input('dias','Dias de operação (vazio = calendário)','','placeholder="1, 2, 3..."')+'</div>','Definir apropriação')):'');
   },
   table(rows,columns) {
@@ -203,12 +206,12 @@ const Operacao = {
     const periodDays=Math.round((today-date)/86400000)+1;
     const priorStart=new Date(date);priorStart.setDate(priorStart.getDate()-periodDays);
     const previous=filter==='all'?[]:historico.filter(h=>h.data>=priorStart.toISOString().slice(0,10)&&h.data<start);
-    const entries=historico.filter(h=>filter==='all'||h.data>=start).map(h=>({id:h.id,data:h.data,nome:h.nome,versao:h.versao,revisoes:h.revisoes,status:h.provisorio?'Provisório':'Publicado',...h.resultado}));
+    const entries=historico.filter(h=>filter==='all'||(h.data>=start&&h.data<=this.date())).map(h=>({id:h.id,data:h.data,nome:h.nome,versao:h.versao,revisoes:h.revisoes,status:h.provisorio?'Provisório':'Publicado',...h.resultado}));
     const total=key=>entries.reduce((n,r)=>n+(r[key]??0),0);
     const known=key=>entries.every(r=>r[key]!=null)?total(key):null;
     const prev=key=>previous.length&&previous.every(r=>r.resultado[key]!=null)?previous.reduce((n,r)=>n+r.resultado[key],0):null;
     const aggregate={bruto:total('bruto'),cmv:known('cmv'),margem:known('margem'),operacional:known('operacional'),complete:entries.every(r=>r.complete),pending:entries.filter(r=>r.status==='Provisório')};
-    const costs={},channels={},losses={};
+    const costs=Object.create(null),channels=Object.create(null),losses=Object.create(null);
     for(const day of entries){
       for(const [name,v] of Object.entries(day.composition.vendas))if(v.status==='confirmado')channels[name]=(channels[name]||0)+v.bruto+v.frete;
       for(const e of day.composition.despesas.filter(e=>['variavel','operacional','financeira'].includes(e.tipo)))costs[e.categoria]=(costs[e.categoria]||0)+e.valor;
@@ -220,6 +223,7 @@ const Operacao = {
     return '<div class="op-between"><span class="op-muted">'+entries.length+' fechamento(s) · '+aggregate.pending.length+' provisório(s)</span><label class="op-field"><span>Período</span><select id="op-report-period"><option value="1" '+(filter==='1'?'selected':'')+'>Hoje</option><option value="week" '+(filter==='week'?'selected':'')+'>Semana atual</option><option value="month" '+(filter==='month'?'selected':'')+'>Mês atual</option><option value="7" '+(filter==='7'?'selected':'')+'>7 dias</option><option value="30" '+(filter==='30'?'selected':'')+'>30 dias</option><option value="all" '+(filter==='all'?'selected':'')+'>Todo o histórico</option></select></label></div>'+
       (entries.length?this.metrics(aggregate)+'<div class="op-total">CMV sobre receita líquida <b>'+percentage(known('cmv'),total('liquido'))+'</b> · Margem de contribuição <b>'+percentage(known('margem'),total('liquido'))+'</b></div>':'')+
       '<div class="op-work">'+this.panel('Faturamento por canal',bars(channels))+this.panel('Custos e despesas por categoria',bars(costs))+'</div>'+this.panel('Perdas por item e motivo',bars(losses))+(filter!=='all'?this.panel('Comparação de períodos equivalentes',this.table([['bruto','Receita bruta'],['cmv','CMV'],['operacional','Resultado operacional']].map(([key,nome])=>({nome,atual:entries.length?known(key):null,anterior:prev(key)})),[['nome','Indicador'],['atual','Período atual','money'],['anterior','Período anterior','money']]),'Fechamentos no período atual: '+entries.length+' · anterior de mesma duração: '+previous.length):'')+
+      Conferencia.period(entries)+
       this.panel('Fechamentos publicados',this.table(entries,[['data','Data'],['nome','Turno'],['status','Situação'],['bruto','Receita','money'],['cmv','CMV','money'],['operacional','Resultado','money'],['diff','Diferença','money']]))+
       entries.map(h=>'<details class="op-panel"><summary>'+this.fmtDate(h.data)+' · '+this.escape(h.nome)+' · versão '+h.versao+'</summary>'+this.summary(h)+(h.revisoes||[]).map(r=>'<details><summary>Revisão anterior '+r.versao+' · '+this.escape(r.at)+'</summary>'+this.summary(r.resultado)+'</details>').join('')+'</details>').join('')+
       (t?.status==='publicado'&&ator.role==='gestor'?this.form('reopen',this.input('motivo','Motivo da reabertura','','required'),'Reabrir último turno'):'')+(ator.role==='gestor'?this.panel('Trilha operacional',this.table(auditoria.map(a=>({...a,at:new Date(a.at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})})),[['at','Data e hora'],['nome','Responsável'],['action','Ação'],['target','Referência']])):'');
@@ -240,13 +244,17 @@ const Operacao = {
     const form=document.querySelector('[data-form=sheet]'),f=this.sheet;
     const values=this.readSheet(form),version=f.versao;
     const r=await this.request('PUT','/operacao/folhas/'+f.id,{versao:version,valores:values});
-    try{localStorage.removeItem(this.draftKey(f));}catch{}this.sheet=r;
+    try{sessionStorage.removeItem(this.draftKey(f));localStorage.removeItem(this.draftKey(f));}catch{}this.sheet=r;
     if(publish) this.sheet=await this.request('POST','/operacao/folhas/'+f.id+'/publicar',{versao:r.versao});
     await this.load('folhas');UI.toast(publish?'Folha publicada.':'Rascunho salvo.');
   },
   async action(action,button) {
     const [kind,id]=action.split(':'); const t=this.state?.turno;
     if(kind==='go')return this.go(id);
+    if(kind==='payable'){
+      if(this.screen!=='financeiro')await this.go('financeiro');
+      return Conferencia.focusPayment(id);
+    }
     if(kind==='legacy')return Studio.legacy(id);
     if(kind==='inventory')return Studio.inventory(id);
     if(kind==='restock')return Studio.active?Studio.routeStock(id,'entrada'):Studio.legacy('estoque');
@@ -267,18 +275,20 @@ const Operacao = {
     if(kind==='publish')return this.saveSheet(true);
     if(kind==='cancel-sheet'){const reason=prompt('Motivo do cancelamento');if(!reason)return;await this.request('POST','/operacao/folhas/'+this.sheet.id+'/cancelar',{motivo:reason});this.sheet=null;return this.load('folhas');}
     if(kind==='rectify'){const reason=prompt('Motivo da retificação');if(!reason)return;this.sheet=await this.request('POST','/operacao/folhas/'+this.sheet.id+'/retificar',{motivo:reason});return this.load('folhas');}
-    if(kind==='disable'){await this.request('DELETE','/auth/usuarios/'+id,{});return this.loadUsers();}
+    if(kind==='disable'){if(!confirm('Desativar este acesso da equipe?'))return;await this.request('DELETE','/auth/usuarios/'+id,{});return this.loadUsers();}
   },
   async submit(form) {
     const type=form.dataset.form,body=this.read(form),base='/operacao/turnos/'+this.state.turno?.id;
     let path,method='POST';
     if(type==='sheet')return this.saveSheet();
+    const otherEdits=[...document.querySelectorAll('#ops-root form[data-edited]')].some(other=>other!==form);
+    if(type!=='quick'&&otherEdits&&!confirm('Há outro formulário em edição. Salvar este e descartar os outros dados ainda não enviados?'))return;
     if(type==='quick'){
       const created=await this.request('POST','/ingredientes/pendente',body);
       const form=document.querySelector('[data-form=receive]');
       this.ingredients.push(created.ingrediente);this.stale=true;
       form.elements.ingrediente_id.add(new Option(created.ingrediente.nome,created.ingrediente.id,true,true));
-      Studio.units(form,true);document.querySelector('#quick-add').open=false;
+      Studio.units(form,true);Conferencia.preview(form);document.querySelector('#quick-add').open=false;
       document.querySelector('[data-form=quick]').reset();form.elements.quantidade.focus();
       UI.toast('Item cadastrado. Registre o recebimento para dar entrada.');return;
     }
@@ -303,8 +313,8 @@ const Operacao = {
     else if(type==='return')path=base+'/devolucoes';
     else if(type==='settle'){path=base+'/liquidacoes';[body.origem,body.canal,body.meio]=JSON.parse(body.lote);}
     else if(type==='void-finance'){path=base+'/retificar-financeiro';[body.colecao,body.registro_id]=JSON.parse(body.registro);}
-    else if(type==='review'){path=base+'/conferencia';method='PUT';}
-    else if(type==='close')path=base+'/fechar';
+    else if(type==='review'){path=base+'/conferencia';method='PUT';body.revisao=this.state.revisao;}
+    else if(type==='close'){path=base+'/fechar';body.revisao=this.state.revisao;}
     else if(type==='reopen')path=base+'/reabrir';
     else return;
     await this.request(method,path,body);
@@ -338,10 +348,10 @@ document.addEventListener('input',e=>{
       row.querySelector('.op-difference').textContent='Saldo atual: '+prior.toLocaleString('pt-BR',{maximumFractionDigits:3})+' · diferença: '+(value-prior).toLocaleString('pt-BR',{maximumFractionDigits:3});
     }
   }
-  try{localStorage.setItem(Operacao.draftKey(Operacao.sheet),JSON.stringify(Operacao.readSheet(f)));}catch{}
+  try{sessionStorage.setItem(Operacao.draftKey(Operacao.sheet),JSON.stringify(Operacao.readSheet(f)));}catch{}
 });
 document.addEventListener('change',e=>{if(e.target.name==='status'&&e.target.closest('[data-form=channel]'))e.target.closest('form').querySelector('.op-channel-values').hidden=e.target.value!=='confirmado';if(e.target.id==='op-report-period'){Operacao.reportFilter=e.target.value;Operacao.render();}});
 document.addEventListener('keydown',e=>{
-  if(e.key==='Enter'&&e.target.closest('[data-form=sheet]')&&e.target.matches('input')){e.preventDefault();const fields=[...document.querySelectorAll('[data-form=sheet] input[name=valor]')];const index=fields.indexOf(e.target);if(index>=0)fields[index+1]?.focus();}
+  if(e.key==='Enter'&&e.target.closest('[data-form=sheet]')&&e.target.matches('input')){e.preventDefault();const fields=[...document.querySelectorAll('[data-form=sheet] [data-line]:not([hidden]) input[name=valor]')];const index=fields.indexOf(e.target);if(index>=0)fields[index+1]?.focus();}
 });
 

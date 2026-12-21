@@ -1,4 +1,5 @@
 'use strict';
+for(const key of ['STUDIO_REDIS_URL','STUDIO_REDIS_TOKEN','STUDIO_SETUP_CODE','VERCEL_ENV'])delete process.env[key];
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -118,10 +119,11 @@ test('turno integrado: folha, compra a prazo, vendas, entrega, caixa, publicaç�
   const del=await http('POST',route+'/entregas',{nome:'Moto teste',corridas:'3',por_corrida:'5',diaria:'5'});assert.equal(del.body.valor,2000);
   assert.equal((await http('POST',route+'/caixa',{tipo:'pagamento',origem:'dinheiro',referencia:del.body.id,valor:'10',motivo:'Adiantamento'})).status,200);
   assert.equal((await http('POST',route+'/caixa',{tipo:'retirada',origem:'dinheiro',valor:'20',motivo:'Sangria'})).status,200);
-  const review=await http('PUT',route+'/conferencia',{contado:'100',fixos:'5',estoque_completo:true,despesas_conferidas:true,entregas_conferidas:true,despesa_financeira_confirmada:true});assert.equal(review.status,200);
+  const revision=(await http('GET','/operacao/')).body.revisao;
+  const review=await http('PUT',route+'/conferencia',{revisao:revision,contado:'100',fixos:'5',estoque_completo:true,despesas_conferidas:true,entregas_conferidas:true,despesa_financeira_confirmada:true});assert.equal(review.status,200);
   const view=(await http('GET','/operacao/')).body.resultado;
   assert.equal(view.bruto,10000);assert.equal(view.liquido,8500);assert.equal(view.medido,1200);assert.equal(view.loss,200);assert.equal(view.cmv,1200);assert.equal(view.variaveis,3000);assert.equal(view.margem,4300);assert.equal(view.operacional,3800);assert.equal(view.drawer,10000);assert.equal(view.diff,0);assert.equal(view.receber,3000);assert.equal(view.pagar,2600);
-  const closing=await http('POST',route+'/fechar',{});assert.equal(closing.status,200);assert.equal(closing.body.provisorio,false);assert.equal(closing.body.resultado.operacional,3800);
+  const closing=await http('POST',route+'/fechar',{revisao:revision+1});assert.equal(closing.status,200);assert.equal(closing.body.provisorio,false);assert.equal(closing.body.resultado.operacional,3800);
   assert.equal((await http('POST',route+'/fechar',{})).body.id,closing.body.id);
   assert.equal((await http('POST',route+'/despesas',{nome:'Tardia',categoria:'Outros',tipo:'variavel',valor:'1'})).status,409);
 });
@@ -137,6 +139,11 @@ test('repasse parcial em turno seguinte mantém resultado histórico e saldo a r
 });
 test('exportação verificável, backup inválido recusado e restauração ensaiada',async()=>{
   const packet=(await http('GET','/backup/exportar')).body;
+  assert.equal((await http('POST','/backup/restaurar',packet)).status,409);
+  const {turno,revisao}= (await http('GET','/operacao/')).body;
+  const base='/operacao/turnos/'+turno.id;
+  assert.equal((await http('PUT',base+'/conferencia',{revisao})).status,200);
+  assert.equal((await http('POST',base+'/fechar',{revisao:revisao+1,provisorio:true,motivo:'Teste de restauração'})).status,200);
   assert.equal(packet.versao,2);assert.ok(packet.checksum);assert.equal(packet.dados.settings,undefined);
   const bad=structuredClone(packet);bad.dados.ingredientes=[];
   assert.equal((await http('POST','/backup/restaurar',bad)).status,400);
@@ -171,7 +178,9 @@ test('taxa efetiva substitui valor e diferença de repasse permanece explícita'
   assert.equal(state.resultado.receber,0);assert.equal(state.resultado.fees,200);
   assert.ok(state.resultado.pending.includes('Repasse com divergência registrada'));
   assert.equal(state.historico[0].resultado.fees,1000);
-  const resultClose=await http('POST','/operacao/turnos/'+t.id+'/fechar',{});
+  const base='/operacao/turnos/'+t.id;
+  assert.equal((await http('PUT',base+'/conferencia',{revisao:state.revisao})).status,200);
+  const resultClose=await http('POST',base+'/fechar',{revisao:state.revisao+1});
   assert.equal(resultClose.status,400);
 });
 test('falha de persistência não retorna confirmação e estado corrompido bloqueia escrita',async()=>{
