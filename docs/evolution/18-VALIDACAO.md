@@ -1,5 +1,7 @@
 # Estado de entrega • 21/12/2026
 
+Atualização de infraestrutura no mesmo dia. O banco dedicado gratuito foi criado, conectado exclusivamente à produção e ativado com gestor. O acesso permaneceu após nova publicação. Veja [19-ATIVACAO-DO-BANCO.md](19-ATIVACAO-DO-BANCO.md). O registro abaixo descreve a entrega anterior à ativação e os ensaios de domínio que continuam válidos.
+
 **Candidato a piloto, sem autorização operacional implícita.** Antes desta entrega a rota pública de estado da aplicação retornava 503. A base dedicada gratuita ainda precisa ser criada na conta do responsável e ensaiada. Uma prévia com prazo de expiração não é banco de produção. Não foram executadas migrações nem importações de dados de loja.
 
 ## O que foi implementado do [plano](17-PLANO-OPERACIONAL.md)

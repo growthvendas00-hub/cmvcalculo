@@ -56,3 +56,9 @@ Nenhuma política de tributo, custo fixo, materialidade, reaproveitamento de sob
 
 Leia [mapa de uso](../../MAPEAMENTO-SISTEMA.md), [auditoria da versão bbc5465](15-AUDITORIA-ATUAL.md), [benchmark](16-BENCHMARK.md), [decisões e dependências](17-PLANO-OPERACIONAL.md) e [validação](18-VALIDACAO.md). As instruções atuais prevalecem sobre estimativas e estados antigos. A autorização posterior permitiu implementar e publicar o código. Banco novo limitado ao plano gratuito e isolado, sem copiar a prévia. Não confundir build publicado com operação homologada.
 
+## 21/12/2026 • Banco dedicado ativado e acesso verificado
+
+Concluída a criação do Redis gratuito exclusivo da StudioBurguer em São Paulo. Variáveis sensíveis restritas a Production, banco iniciado vazio, gestor inicial persistido e código de ativação desativado. Login, autorização, exportação inicial e nove destinos de navegação conferidos na aplicação publicada. Nova implantação preservou o acesso do gestor. Senha e backup inicial entregues em arquivos privados fora do repositório. Nenhum movimento financeiro ou de estoque fictício foi criado.
+
+Leia [19-ATIVACAO-DO-BANCO.md](19-ATIVACAO-DO-BANCO.md) para a sequência, evidências, funcionamento do código de ativação desativado e limites. Próximo passo operacional é cadastrar a cozinha com dados reais e realizar os turnos assistidos. Recuperação em cópia isolada e validação financeira com políticas da loja permanecem pendentes.
+

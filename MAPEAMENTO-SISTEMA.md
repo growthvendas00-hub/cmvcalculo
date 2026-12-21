@@ -4,6 +4,8 @@ Versão de 21/12/2026. Sistema interno de uma loja. O turno organiza tudo o que 
 
 **Estado de liberação** • consulte [ensaios e limites](docs/evolution/18-VALIDACAO.md) antes de usar dados reais. O endereço hospedado só serve para operação depois de confirmar banco dedicado, primeiro gestor, restauração independente e piloto. Nunca compartilhar código de ativação ou senha de gestor com a equipe.
 
+**Instalação atual** • banco dedicado gratuito e gestor inicial já estão ativos em [cmvcalculo.vercel.app](https://cmvcalculo.vercel.app/). O banco está vazio para o cadastro real da cozinha. Login e navegação foram conferidos após nova publicação. Veja [ativação e próximos passos](docs/evolution/19-ATIVACAO-DO-BANCO.md). Recuperação em cópia isolada e piloto da loja continuam pendentes.
+
 ## Primeira configuração
 
 1. O responsável ativa o gestor em um dispositivo privado. Na hospedagem, precisa do código de ativação e de senha própria. Depois disso, o primeiro acesso fica bloqueado. Em **Equipe**, crie um usuário por pessoa. Saia sempre pelo botão Sair. Se o aparelho estiver desconectado, mantenha-o sob controle até confirmar a saída.
