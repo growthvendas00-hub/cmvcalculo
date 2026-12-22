@@ -543,10 +543,13 @@ router.get('/fichas/:id', (req, res) => {
 });
 
 function montarFicha(body) {
+  const meta = body.meta_cmv == null ? 30 : Number(body.meta_cmv);
+  if (body.meta_cmv === '' || !Number.isFinite(meta) || meta<=0 || meta>=100) throw Object.assign(new Error('Meta de CMV deve ser maior que zero e menor que 100%.'),{status:400});
   const tipo = cmvCore.VENDAS_TIPOS.includes(body.tipo) ? body.tipo : 'hamburguer';
   return {
     nome: (body.nome || '').trim(),
     tipo,
+    meta_cmv: meta,
     preco_venda: parseFloat(body.preco_venda) || 0,
     custo_embalagem: parseFloat(body.custo_embalagem || 0),
     incluir_rateio: !!body.incluir_rateio,
@@ -578,7 +581,7 @@ router.post('/fichas', (req, res) => {
 router.put('/fichas/:id', (req, res) => {
   const ficha = storage.buscarFichaPorId(req.params.id);
   if (!ficha) return res.status(404).json({ erro: 'Ficha não encontrada.' });
-  Object.assign(ficha, montarFicha(req.body), {
+  Object.assign(ficha, montarFicha({...req.body,meta_cmv:req.body.meta_cmv??ficha.meta_cmv}), {
     status: 'rascunho',
     cmv_cache: null,
     ultima_atualizacao: new Date().toISOString(),

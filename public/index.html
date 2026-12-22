@@ -825,6 +825,11 @@
         </div>
       </div>
 
+      <div class="form-group">
+        <label for="ficha-meta-cmv">Meta de CMV (%)</label>
+        <input id="ficha-meta-cmv" type="number" value="30" min="0.01" max="99.99" step="0.01" required oninput="Fichas.recalcularLive()" />
+        <small class="campo-hint">Referência inicial de 30%. Ajuste à estratégia deste produto. Até 5 pontos acima da meta gera atenção.</small>
+      </div>
       <label class="toggle-label">
         <input type="checkbox" id="ficha-rateio" onchange="Fichas.recalcularLive()" />
         <span>Exibir também custo com rateio</span>
@@ -918,6 +923,7 @@
           <div><span>Sobra por venda</span><strong id="fl-margem" style="color:var(--green)">—</strong></div>
         </div>
         <small id="fl-aviso"></small>
+        <div id="fl-score" aria-live="polite"></div>
       </div>
 
       <div class="modal-actions">
@@ -1272,6 +1278,7 @@
 <div id="tooltip" class="tooltip-flutuante hidden"></div>
 <div id="toast" class="toast hidden"></div>
 
+<script src="js/cmv-score.js"></script>
 <script src="js/analise.js"></script>
 <script src="js/operacao.js"></script>
 <script src="js/custos.js"></script>

@@ -173,3 +173,31 @@ header #section-name{font-size:.84rem;max-width:32%;overflow-wrap:anywhere}
 }
 }
 @media print{#menu,#veil,header{display:none!important}body{padding:0}}
+
+/* Indicadores de CMV. Texto e estado acompanham as cores. */
+.cmv-score{--score-color:#235f45;--score-bg:#eef7f0;--score-border:#b6d6bf;background:var(--score-bg);color:var(--score-color);border:1px solid var(--score-border);border-radius:8px;padding:14px;margin:12px 0;min-width:0;font-variant-numeric:tabular-nums}
+.cmv-score-atencao{--score-color:#775115;--score-bg:#fff7e7;--score-border:#dfc38d}
+.cmv-score-alerta{--score-color:#992c35;--score-bg:#fff0f0;--score-border:#dfb2b7}
+.cmv-score-neutro{--score-color:#4d5d56;--score-bg:#f2f5f3;--score-border:#cbd5cf;display:grid;gap:6px}
+.cmv-score-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.cmv-score-kicker{display:block;font-size:.75rem;font-weight:600}
+.cmv-score-head strong{font-size:1.8rem;line-height:1.3;color:inherit!important}
+.cmv-score-head strong small{font-size:.85rem;margin-left:3px;font-weight:500}
+.cmv-score-head>b{font-size:.82rem}
+.cmv-score-track{height:6px;border-radius:4px;background:var(--score-border);margin:10px 0;overflow:hidden}
+.cmv-score-track i{display:block;height:100%;background:var(--score-color);border-radius:4px}
+.cmv-score-facts{display:flex;justify-content:space-between;gap:10px;font-size:.82rem;flex-wrap:wrap}
+.cmv-score p,.cmv-score>small{display:block;font-size:.79rem;line-height:1.5;margin:8px 0 0;color:inherit!important}
+.cmv-help{margin:12px 0;font-size:.8rem;color:var(--text)}
+.cmv-help summary{cursor:pointer;min-height:32px;padding:7px 0;font-weight:600;color:#344e42}
+.cmv-help p{line-height:1.6;margin:8px 0}
+.cmv-list-tools{grid-column:1/-1;width:100%;display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 0}
+.cmv-list-tools>div{flex:1;min-width:180px}.cmv-list-tools p{font-size:.82rem;color:var(--text-muted);line-height:1.6;margin-top:6px}
+.cmv-list-tools>label{display:grid;gap:5px;font-size:.8rem}.cmv-list-tools select{min-height:40px;background:white;border:1px solid var(--border);border-radius:6px;padding:8px}
+.cmv-list-tools .cmv-help{flex-basis:100%;margin:0}.ficha-card[hidden],#fichas-score-empty[hidden]{display:none!important}
+.cmv-atencao{background:#fff7e7;color:#775115;border:1px solid #dfc38d}.cmv-saudavel{background:#eef7f0;color:#235f45;border:1px solid #b6d6bf}
+
+/* Fundo claro e texto explícito evitam herdar cores do tema anterior. */
+#tooltip.tooltip-flutuante{background:#fff;color:#20372b;border:1px solid #b9c9be;box-shadow:0 6px 20px #172c2029;font-size:.85rem;line-height:1.55;max-width:calc(100vw - 24px);padding:12px 14px;z-index:10000;pointer-events:auto;overflow-wrap:anywhere}
+#tooltip.tooltip-flutuante{width:280px;max-height:calc(100dvh - 24px);overflow-y:auto}
+.dica-icone:focus-visible{outline:2px solid #17684c;outline-offset:3px}

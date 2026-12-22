@@ -180,10 +180,10 @@ const Studio = {
       (f?'<div class="op-field"><span>Insumos da ficha</span><strong id="recipe-value"></strong></div>':field('insumos','Insumos por unidade (R$)'))+
       field('embalagem','Embalagem adicional (R$)',f?.custo_embalagem)+field('taxa','Comissão + cartão (%)')+field('imposto','Impostos (%)')+
       field('desconto','Desconto da loja (R$)')+field('extras','Entrega e extras (R$)')+
-      field('meta','Meta de CMV (%)','30')+field('margem','Contribuição desejada (%)','25')+
+      field('meta','Meta de CMV (%)',f?.meta_cmv??CmvScore.META)+field('margem','Contribuição desejada (%)','25')+
       field('fixos','Fixos por produto (R$)')+field('unidades','Unidades projetadas','1')+
       '</div>'+CustoCompleto.fields()+'<p class="op-muted">Taxas sobre a venda após desconto. As metas são exemplos editáveis. Use embalagem adicional só se ela estiver fora dos ingredientes. A simulação não altera a ficha.</p><div class="op-actions">'+o.button('Nova ficha','new-recipe')+o.button('Limpar','clear-calc',true)+'</div></form>';
-    return '<div class="calculator">'+o.panel('Preço e custos',body)+'<div id="simulation" aria-live="polite"></div></div><div id="ingredients-cost"></div>';
+    return '<div class="calculator">'+o.panel('Preço e custos',body+CmvScore.legenda())+'<div id="simulation" aria-live="polite"></div></div><div id="ingredients-cost"></div>';
   },
   calculate(){
     const form=document.querySelector('#sim');if(!form)return;
@@ -222,7 +222,11 @@ const Studio = {
       rows.push(['Projeção · '+data.unidades+' un',v.projecao]);
       const suggested=full?v.precoSugerido:v.precoMargem==null?null:Math.max(v.precoCMV,v.precoMargem);
       const negative=full?v.percentualFinal<0:v.saldo<0;
-      output.innerHTML='<section class="quote"><div class="op-between"><div><p>CMV por unidade</p><strong>'+pct(v.percentual)+'</strong><p>'+(bad?'Acima da meta':'Dentro da meta')+'</p></div><div class="ring" style="--progress:'+Math.min(100,v.percentual)+'%;--fill:'+(bad?'#ffa56b':'#a4eaab')+'">'+o.money(v.cmv)+'</div></div><dl>'+rows.map(([l,n])=>'<div><dt>'+l+'</dt><dd>'+o.money(n)+'</dd></div>').join('')+'</dl>'+
+      const score=CmvScore.avaliar({percentual:v.percentual,meta:data.meta/100,custo:v.cmv/100});
+      output.innerHTML=CmvScore.html({...score,preco_meta:v.precoCMV/100})+
+        (v.contribuicao<=0?'<p class="warn">A contribuição está zerada ou negativa após taxas e extras. Um CMV dentro da meta não cobre esse problema.</p>':'')+
+        (v.margemReal<data.margem/100?'<p class="warn">Contribuição de '+pct(v.margemReal)+' abaixo da meta de '+pct(data.margem/100)+'. Confira taxas, descontos e entrega.</p>':'')+
+        '<section class="quote"><div class="op-between"><div><p>CMV por unidade</p><strong>'+pct(v.percentual)+'</strong><p>'+(bad?'Acima da meta':'Dentro da meta')+'</p></div><div class="ring" style="--progress:'+Math.min(100,v.percentual)+'%;--fill:'+(bad?'#ffa56b':'#a4eaab')+'">'+o.money(v.cmv)+'</div></div><dl>'+rows.map(([l,n])=>'<div><dt>'+l+'</dt><dd>'+o.money(n)+'</dd></div>').join('')+'</dl>'+
         '<p>'+(full?'Preço sugerido com despesas':'Preço para atingir as duas metas')+'</p><strong>'+(suggested==null?'Inviável':o.money(suggested))+'</strong>'+
         '<p>Por CMV · '+o.money(v.precoCMV)+' &nbsp; Por contribuição · '+o.money(v.precoMargem)+'</p>'+
         (full?'<p>Por margem final · '+o.money(v.precoFinal)+'</p><p>Para cobrir os custos · '+o.money(v.precoEquilibrio)+'</p>':'')+'</section>'+

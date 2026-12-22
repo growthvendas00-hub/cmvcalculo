@@ -62,3 +62,9 @@ Concluída a criação do Redis gratuito exclusivo da StudioBurguer em São Paul
 
 Leia [19-ATIVACAO-DO-BANCO.md](19-ATIVACAO-DO-BANCO.md) para a sequência, evidências, funcionamento do código de ativação desativado e limites. Próximo passo operacional é cadastrar a cozinha com dados reais e realizar os turnos assistidos. Recuperação em cópia isolada e validação financeira com políticas da loja permanecem pendentes.
 
+## 21/12/2026 • Score de CMV e legibilidade das dicas
+
+Adicionado score orientado por meta editável na ficha, prévia imediata, calculadora, cartões e relatório. Fichas anteriores usam referência inicial de 30%, atenção até cinco pontos acima e alerta depois disso. A lista oferece filtro e contagem dos estados. O índice expressa aderência à meta e não promete lucro. Custos incompletos ficam pendentes e contribuição negativa recebe aviso independente. Corrigido o contraste das dicas e incluído acesso por foco, teclado e toque.
+
+33 testes de domínio/API aprovados. Dois roteiros de navegador em base descartável concluídos, percurso ampliado em 18 telas e duas larguras, 202 controles e 83 opções. Sem migração ou alteração de saldos reais. Leia [20-SCORE-CMV-E-AJUDA.md](20-SCORE-CMV-E-AJUDA.md) para fórmulas, decisões próprias, fonte, testes e reversão.
+

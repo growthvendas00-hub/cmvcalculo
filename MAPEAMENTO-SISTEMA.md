@@ -16,6 +16,8 @@ Versão de 21/12/2026. Sistema interno de uma loja. O turno organiza tudo o que 
 
 ## As 18 telas
 
+O CMV também apresenta um score de aderência à meta. A referência inicial é 30%, editável por produto na ficha. Verde indica dentro da meta, atenção vai até cinco pontos acima e alerta aparece depois disso. O cadastro, a calculadora, as fichas e o relatório por produto mostram esse indicador. Em Fichas técnicas, o filtro destaca os produtos que precisam de revisão. Leia [regras e limites do score](docs/evolution/20-SCORE-CMV-E-AJUDA.md). Um score alto não comprova lucro. As dicas com interrogação podem ser abertas com mouse, toque ou teclado, e fechadas com Escape.
+
 Gestor vê tudo. Fechador usa as telas indicadas por F, inclusive lançamento e conferência. Cozinha usa as indicadas por C, sem publicação financeira ou acesso às folhas que incluem dinheiro. O menu lateral recolhe no celular. Atualizar lê novamente o servidor. Salve antes de sair da tela.
 
 |Tela e acesso adicional|Como usar e efeito|

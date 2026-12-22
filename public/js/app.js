@@ -185,6 +185,7 @@ const UI = {
       document.getElementById('ficha-nome').value = ficha.nome;
       document.getElementById('ficha-tipo').value = ficha.tipo || 'hamburguer';
       document.getElementById('ficha-preco').value = ficha.preco_venda;
+      document.getElementById('ficha-meta-cmv').value = ficha.meta_cmv ?? CmvScore.META;
       document.getElementById('ficha-embalagem').value = ficha.custo_embalagem || 0;
       document.getElementById('ficha-rateio').checked = !!ficha.incluir_rateio;
       if (ficha.ingredientes?.length) {
@@ -203,21 +204,43 @@ const UI = {
 // Tooltips flutuantes
 (function () {
   const tip = document.getElementById('tooltip');
+  tip.setAttribute('role','tooltip');
+  let active, timer;
+  const prepare=root=>{
+    const nodes=[...(root.matches?.('.dica-icone[data-dica]')?[root]:[]),...(root.querySelectorAll?.('.dica-icone[data-dica]')||[])];
+    for(const node of nodes){node.tabIndex=0;node.setAttribute('role','button');node.setAttribute('aria-label','Ajuda sobre '+(node.closest('label')?.textContent.replaceAll('?','').trim().slice(0,90)||'este campo'));}
+  };
+  prepare(document);
+  new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes)if(node.nodeType===1)prepare(node);}).observe(document.body,{childList:true,subtree:true});
+  const hide=()=>{clearTimeout(timer);active?.removeAttribute('aria-describedby');active=null;tip.classList.add('hidden');};
+  const later=()=>{clearTimeout(timer);timer=setTimeout(hide,150);};
+  function show(el){
+    clearTimeout(timer);
+    active?.removeAttribute('aria-describedby');active=el;
+    el.setAttribute('aria-describedby','tooltip');
+    tip.textContent=el.dataset.dica;
+    tip.classList.remove('hidden');
+    const r=el.getBoundingClientRect(),box=tip.getBoundingClientRect();
+    const left=Math.max(12,Math.min(r.left,innerWidth-box.width-12));
+    const top=r.bottom+8+box.height<=innerHeight-12?r.bottom+8:Math.max(12,r.top-box.height-8);
+    tip.style.top=top+'px';tip.style.left=left+'px';
+  }
   document.addEventListener('mouseover', e => {
     const el = e.target.closest('.dica-icone');
     if (!el || !el.dataset.dica) return;
-    tip.textContent = el.dataset.dica;
-    tip.classList.remove('hidden');
-    const r = el.getBoundingClientRect();
-    let top = r.bottom + 8, left = r.left;
-    if (left + 290 > window.innerWidth) left = window.innerWidth - 300;
-    if (top + 140 > window.innerHeight) top = r.top - 140;
-    tip.style.top = Math.max(8, top) + 'px';
-    tip.style.left = Math.max(8, left) + 'px';
+    show(el);
   });
   document.addEventListener('mouseout', e => {
-    if (e.target.closest('.dica-icone')) tip.classList.add('hidden');
+    if (e.target.closest('.dica-icone')&&!tip.contains(e.relatedTarget)) later();
   });
+  tip.addEventListener('mouseenter',()=>clearTimeout(timer));
+  tip.addEventListener('mouseleave',later);
+  document.addEventListener('focusin',e=>{const el=e.target.closest('.dica-icone[data-dica]');if(el)show(el);});
+  document.addEventListener('focusout',e=>{if(e.target===active)later();});
+  document.addEventListener('click',e=>{const el=e.target.closest('.dica-icone[data-dica]');if(el){e.preventDefault();show(el);}else if(!tip.contains(e.target))hide();});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')hide();if(['Enter',' '].includes(e.key)&&e.target.matches('.dica-icone[data-dica]')){e.preventDefault();show(e.target);}});
+  window.addEventListener('resize',hide);
+  document.addEventListener('scroll',e=>{if(e.target!==tip)hide();},true);
 })();
 
 // ═══════════════════════════════════════════════════════════════
@@ -557,16 +580,27 @@ const Fichas = {
       </div>`;
       return;
     }
-    cont.innerHTML = fichas.map(f => Fichas.card(f)).join('');
+    this.items=fichas;
+    const evaluations=fichas.map(f=>f.status==='confirmado'&&f.cmv_cache?.valido?f.cmv_cache.avaliacao:null);
+    cont.innerHTML='<div class="cmv-list-tools"><div><strong>Saúde do CMV do cardápio</strong><p>'+evaluations.filter(s=>s?.classe==='saudavel').length+' dentro da meta · '+evaluations.filter(s=>s?.classe==='atencao').length+' em atenção · '+evaluations.filter(s=>s?.classe==='alerta').length+' em alerta · '+evaluations.filter(s=>!s?.valido).length+' a revisar</p></div><label>Exibir<select id="fichas-score-filter" onchange="Fichas.filtrarScore()"><option value="all">Todos os produtos</option><option value="pendentes">Atenção e alertas</option><option value="saudavel">Dentro da meta</option><option value="neutro">Dados a revisar</option></select></label>'+CmvScore.legenda()+'</div><div id="fichas-score-empty" class="empty" hidden>Nenhum produto neste filtro.</div>'+fichas.map(f => Fichas.card(f)).join('');
+  },
+  filtrarScore(){
+    const filter=document.getElementById('fichas-score-filter').value;
+    let visible=0;
+    document.querySelectorAll('#lista-fichas .ficha-card').forEach(card=>{
+      card.hidden=filter!=='all'&&(filter==='pendentes'?!['atencao','alerta'].includes(card.dataset.score):card.dataset.score!==filter);
+      if(!card.hidden)visible++;
+    });
+    document.getElementById('fichas-score-empty').hidden=visible>0;
   },
   card(f) {
     const cmv = f.cmv_cache;
-    const cmvHtml = (f.status === 'confirmado' && cmv?.valido)
-      ? `<div class="cmv-indicator cmv-${cmv.indicador_classe}">CMV: ${Fmt.pct(cmv.cmv_percentual)} — ${cmv.indicador}</div>` : '';
+    const evaluation=f.status==='confirmado'&&cmv?.valido?cmv.avaliacao:null;
+    const cmvHtml=CmvScore.html(evaluation,true);
     const rateioTag = f.incluir_rateio ? '<span style="font-size:0.7rem;color:var(--green);margin-left:6px">Rateio à parte</span>' : '';
     const nomeJS = Operacao.escape(JSON.stringify(f.nome).slice(1,-1).replaceAll("'", "\\u0027"));
     const tipos = { hamburguer:'🍔 Hamburguer', pizza:'🍕 Pizza', bebida:'🥤 Bebida', porcao:'🍟 Porção', outro:'🍽 Outro' };
-    return `<div class="ficha-card ${f.status}">
+    return `<div class="ficha-card ${f.status}" data-score="${evaluation?.valido?evaluation.classe:'neutro'}">
       <div class="ficha-card-header">
         <div><div class="ficha-card-nome">${Operacao.escape(f.nome)}${rateioTag}</div>
         <div class="ficha-card-tipo">${tipos[f.tipo]||f.tipo}</div></div>
@@ -671,8 +705,9 @@ const Fichas = {
     document.querySelectorAll('#ingredientes-lista-ficha .ingrediente-linha').forEach(d => {
       const ing = _ingredientes.find(i => i.id === d.querySelector('.ing-select').value);
       const qtd = parseFloat(d.querySelector('.ing-qtd').value);
-      if (!ing || !(qtd > 0)) return;
-      const fator = parseFloat(d.querySelector('.ing-fator').value) || 1;
+      if (!ing || !(qtd > 0)) { semPreco=true; return; }
+      const fator = Number(d.querySelector('.ing-fator').value || 1);
+      if(!Number.isFinite(fator)||fator<1){semPreco=true;return;}
       linhas++;
       if (ing.custo_base > 0) custo += ing.custo_base * qtd * fator;
       else semPreco = true;
@@ -683,10 +718,12 @@ const Fichas = {
     const preco = parseFloat(document.getElementById('ficha-preco').value);
     const elCmv = document.getElementById('fl-cmv');
     const elMargem = document.getElementById('fl-margem');
+    const score=CmvScore.avaliar({percentual:total/preco*100,meta:Number(document.getElementById('ficha-meta-cmv').value),custo:total,completo:!semPreco&&preco>0});
+    document.getElementById('fl-score').innerHTML=CmvScore.html(score)+CmvScore.legenda();
     if (preco > 0 && !semPreco) {
       const pct = (total / preco) * 100;
       elCmv.textContent = Fmt.pct(pct);
-      elCmv.style.color = pct < 100 ? 'var(--green)' : 'var(--red)';
+      elCmv.style.color = score.classe==='saudavel'?'var(--green)':score.classe==='atencao'?'#805b12':'var(--red)';
       elMargem.textContent = Fmt.moeda(preco - total);
     } else {
       elCmv.textContent = '—'; elCmv.style.color = '';
@@ -718,6 +755,7 @@ const Fichas = {
       nome: document.getElementById('ficha-nome').value,
       tipo: document.getElementById('ficha-tipo').value,
       preco_venda: parseFloat(document.getElementById('ficha-preco').value),
+      meta_cmv: Number(document.getElementById('ficha-meta-cmv').value),
       custo_embalagem: parseFloat(document.getElementById('ficha-embalagem').value || 0),
       incluir_rateio: document.getElementById('ficha-rateio').checked,
       ingredientes,
@@ -745,6 +783,7 @@ const Fichas = {
         nome: f.nome + ' (cópia)',
         tipo: f.tipo,
         preco_venda: f.preco_venda,
+        meta_cmv: f.meta_cmv ?? CmvScore.META,
         custo_embalagem: f.custo_embalagem,
         incluir_rateio: f.incluir_rateio,
         ingredientes: f.ingredientes,
@@ -804,7 +843,7 @@ const Fichas = {
     const rateioRow = cmv.custo_rateio > 0
       ? `<div class="totais-item"><span>Custos Fixos (rateio${cmv.rateio_competencia?' '+Fmt.competencia(cmv.rateio_competencia):''})</span><strong style="color:var(--yellow)">${Fmt.moeda(cmv.custo_rateio)}</strong></div>` : '';
     cont.innerHTML = `<div style="padding:20px">
-      <div class="cmv-indicator cmv-${cmv.indicador_classe}" style="margin-bottom:16px;font-size:0.95rem">${cmv.indicador} — CMV: <strong>${Fmt.pct(cmv.cmv_percentual)}</strong></div>
+      ${CmvScore.html(cmv.avaliacao)}${CmvScore.legenda()}
       <div class="tabela-scroll"><table class="detalhe-tabela">
         <thead><tr>
           <th>Ingrediente</th><th style="text-align:right">Qtd</th><th style="text-align:center">Fator</th>
@@ -1186,8 +1225,9 @@ const Relatorio = {
     const cor = v => v>=100?'var(--red)':'var(--text)';
     document.getElementById('relatorio-resumo').innerHTML = `
       <div class="resumo-card"><div class="valor">${data.total_produtos}</div><div class="label">Produtos Confirmados</div></div>
-      <div class="resumo-card"><div class="valor" style="color:${cor(data.cmv_medio)}">${data.cmv_medio!==null?Fmt.pct(data.cmv_medio):'—'}</div><div class="label">CMV Médio</div></div>
-      <div class="resumo-card"><div class="valor">${data.relatorio.filter(i=>!i.cmv?.valido).length}</div><div class="label">Fichas a revisar</div></div>`;
+      <div class="resumo-card"><div class="valor" style="color:${cor(data.cmv_medio)}">${data.cmv_medio!==null?Fmt.pct(data.cmv_medio):'—'}</div><div class="label">CMV médio das fichas · sem ponderar vendas</div></div>
+      <div class="resumo-card"><div class="valor">${data.relatorio.filter(i=>!i.cmv?.valido).length}</div><div class="label">Fichas a revisar</div></div>
+      <div class="resumo-card"><div class="valor">${data.relatorio.filter(i=>['atencao','alerta'].includes(i.cmv?.avaliacao?.classe)).length}</div><div class="label">Acima da meta de CMV</div></div>`;
     const lista = document.getElementById('relatorio-lista');
     if (!data.relatorio.length) { lista.innerHTML = '<p class="empty">Nenhum produto confirmado. Confirme fichas para gerar o relatório.</p>'; return; }
     lista.innerHTML = data.relatorio.map(item => {
@@ -1204,10 +1244,11 @@ const Relatorio = {
           <div><span class="relatorio-produto-nome">${Operacao.escape(item.nome)}</span>
           <span style="color:var(--text-muted);font-size:0.78rem;margin-left:10px">${Fmt.data(item.ultima_atualizacao)}</span></div>
           <div style="display:flex;align-items:center;gap:14px">
-            <span class="cmv-indicator cmv-${cmv.indicador_classe}" style="margin:0">CMV ${Fmt.pct(cmv.cmv_percentual)} — ${cmv.indicador}</span>
+            <span class="cmv-indicator cmv-${cmv.indicador_classe}" style="margin:0">CMV ${Fmt.pct(cmv.cmv_percentual)} · Score ${cmv.avaliacao?.score??'—'}/100 · ${cmv.indicador}</span>
             <span style="color:var(--text-muted)">▾</span></div>
         </div>
         <div class="relatorio-produto-body" style="display:none">
+          ${CmvScore.html(cmv.avaliacao)}${CmvScore.legenda()}
           <div class="tabela-scroll"><table class="detalhe-tabela"><thead><tr>
             <th>Ingrediente</th><th style="text-align:right">Qtd</th><th style="text-align:center">Fator</th>
             <th style="text-align:right">Custo/Un</th><th style="text-align:right">Custo Porção</th></tr></thead>

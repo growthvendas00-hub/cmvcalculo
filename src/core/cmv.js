@@ -2,6 +2,7 @@
 
 const storage = require('./storage');
 const units = require('./units');
+const CmvScore = require('../../public/js/cmv-score');
 
 // Categorias que compõem o total de custos fixos de um mês
 const CATEGORIAS_FIXAS = [
@@ -134,7 +135,7 @@ function calcularCMV(ficha) {
   const cmv_percentual = arredondar((custo_total / ficha.preco_venda) * 100, 2);
   const margem_bruta = arredondar(ficha.preco_venda - custo_total);
 
-  const classificacao = classificarCMV(cmv_percentual);
+  const classificacao = CmvScore.avaliar({percentual:cmv_percentual,meta:ficha.meta_cmv??CmvScore.META,custo:custo_total});
 
   return {
     valido: true,
@@ -150,13 +151,13 @@ function calcularCMV(ficha) {
     cmv_percentual,
     indicador: classificacao.indicador,
     indicador_classe: classificacao.classe,
+    avaliacao: classificacao,
   };
 }
 
 // Percentual isolado não determina lucro.
 function classificarCMV(pct) {
-  return pct>=100 ? {indicador:'Custo igual ou superior à venda',classe:'alerta'}
-    : {indicador:'Insumos e embalagem',classe:'saudavel'};
+  return CmvScore.avaliar({percentual:pct});
 }
 
 // Propaga novo custo para todas as fichas confirmadas que usam o ingrediente
