@@ -192,7 +192,7 @@ const timing=await page.evaluate(()=>{
   return {ms:performance.now()-start,heading:document.querySelector('#ops-root h2').textContent};
 });
 assert.equal(timing.heading,'Equipe');console.log('Resultados → Equipe, atualização síncrona do DOM (ms)',timing.ms);
-await nav('usuarios');await form('user',{nome:'Turno teste',role:'fechador',senha:'teste-local-unico'});await click('#op-users [data-action^=disable]');await done();
+await nav('usuarios');await loc('#team-accesses summary').first().click();await form('user',{nome:'Turno teste',role:'fechador',senha:'teste-local-unico'});await loc('#team-accesses summary').first().click();await click('#op-users [data-action^=disable]');await done();
 await loc('#op-users :text("Desativado")').waitFor();
 const tabs=await loc('.tab').evaluateAll(a=>a.map(e=>e.dataset.screen||e.dataset.tab));
 const inventory=new Set(), exercised=new Set();

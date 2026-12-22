@@ -70,10 +70,13 @@ function validar(pacote) {
   if (dados.ingredientes.some(i => i.receita && (!Array.isArray(i.receita.itens) || i.receita.itens.some(c => !ids.has(c.ingrediente_id))))) return { ok: false, erro: 'Preparo com referência inválida.' };
   if(dados.operacao){
     const op=dados.operacao;
-    for(const name of ['turnos','modelos','folhas','entregadores','audit']){
+    for(const name of ['turnos','modelos','folhas','entregadores','pessoas','audit']){
       if(op[name]!==undefined&&!Array.isArray(op[name]))return {ok:false,erro:'Coleção operacional inválida: '+name};
     }
     const turnIds=new Set((op.turnos||[]).map(t=>t?.id));
+    const people=op.pessoas||[],personIds=new Set(people.map(p=>p?.id));
+    if(personIds.size!==people.length||people.some(p=>!p||typeof p.id!=='string'||!p.nome||!['funcionario','motoboy'].includes(p.tipo)||typeof p.ativo!=='boolean'||!Number.isSafeInteger(p.versao)||p.versao<1||!['diaria','por_corrida','por_km','garantia'].every(k=>Number.isSafeInteger(p[k])&&p[k]>=0)))return {ok:false,erro:'Cadastro de equipe inválido no backup.'};
+    if((op.turnos||[]).some(t=>[...(t.despesas||[]),...(t.entregas||[])].some(e=>e.pessoa_id&&!personIds.has(e.pessoa_id))))return {ok:false,erro:'Serviço sem pessoa de origem no backup.'};
     const sheetIds=new Set((op.folhas||[]).map(f=>f?.id));
     if(turnIds.has(undefined)||sheetIds.has(undefined)||turnIds.size!==(op.turnos||[]).length||sheetIds.size!==(op.folhas||[]).length)return {ok:false,erro:'IDs operacionais inválidos ou duplicados.'};
     if((op.turnos||[]).some(t=>!t.vendas||!Array.isArray(t.despesas)||!Array.isArray(t.entregas)||!Array.isArray(t.caixa)||!Array.isArray(t.liquidacoes)||!Array.isArray(t.fechamentos)))return {ok:false,erro:'Turno incompleto no backup.'};

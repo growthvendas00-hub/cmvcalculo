@@ -82,6 +82,7 @@ const Operacao = {
     document.getElementById('ops-root').innerHTML=content;
     Studio.hydrate();
     Conferencia.mount();
+    Equipe.mount();
     if(this.screen==='usuarios')this.loadUsers();
   },
   home() {
@@ -174,7 +175,7 @@ const Operacao = {
     }).join('');
     const obligations=r.payables.filter(e=>e.saldo>0);
     const acct=['dinheiro','pix','entregador','banco'];
-    return this.panel('Vendas por canal',sales,'Informe o bruto sem pedidos cancelados e os meios de cobrança após desconto e estorno. Cupons financiados pelo canal integram o recebível do canal.')+
+    return Equipe.day()+this.panel('Vendas por canal',sales,'Informe o bruto sem pedidos cancelados e os meios de cobrança após desconto e estorno. Cupons financiados pelo canal integram o recebível do canal.')+
       this.panel('Entregadores',this.form('delivery','<div class="op-grid three">'+this.input('nome','Nome','','required list="op-drivers"')+'<datalist id="op-drivers">'+(this.state.entregadores||[]).map(d=>'<option value="'+this.escape(d.nome)+'"></option>').join('')+'</datalist>'+this.input('corridas','Corridas','','inputmode="numeric"')+this.input('diaria','Diária (R$)','','inputmode="decimal"')+this.input('por_corrida','Por corrida (R$)','','inputmode="decimal"')+this.input('adicional','Adicional (R$)','','inputmode="decimal"')+this.input('custodia','Dinheiro recebido dos clientes','','inputmode="decimal"')+'</div>','Registrar entregador')+this.table(t.entregas,[['nome','Entregador'],['corridas','Corridas'],['valor','Devido','money'],['custodia','Com o entregador','money']])+this.table(r.courierAccounts||[],[['nome','Prestação de contas'],['recebidos','Clientes','money'],['suprimentos','Troco / suprimento','money'],['prestado','Prestado','money'],['saldo','Saldo','money']]))+
       this.panel('Despesas e custos',this.form('expense','<div class="op-grid three">'+this.input('nome','Descrição','','required')+this.select('categoria','Categoria',categorias)+this.select('tipo','Natureza',[['variavel','Variável'],['operacional','Despesa operacional'],['financeira','Financeira / tributos finais'],['fixo','Fixo (obrigação)']])+this.input('valor','Valor (R$)','','inputmode="decimal" required')+'</div>','Registrar despesa')+this.table(t.despesas,[['nome','Descrição'],['tipo','Natureza'],['valor','Valor','money']]))+
       this.panel('Caixa e pagamentos',this.form('cash','<div class="op-grid three">'+this.select('tipo','Movimento',[['pagamento','Pagar obrigação'],['suprimento','Suprimento'],['retirada','Sangria / retirada'],['transferencia','Transferência / acerto']])+this.select('origem','Sai de',acct)+this.select('destino','Entra em',[['','Não se aplica'],...acct])+this.select('referencia','Obrigação / entregador', [['','Selecionar'],...obligations.map(o=>[o.id,o.nome+' · '+this.money(o.saldo)]),...(r.courierAccounts||[]).filter(c=>c.saldo>0&&!obligations.some(o=>o.id===c.id)).map(c=>[c.id,c.nome+' · trânsito '+this.money(c.saldo)])])+this.input('valor','Valor (R$)','','inputmode="decimal" required')+this.input('motivo','Motivo','','required')+'</div>','Registrar movimento')+this.table(t.caixa,[['tipo','Movimento'],['motivo','Motivo'],['valor','Valor','money']])+'<div class="op-total">Caixa esperado <b>'+this.money(r.drawer)+'</b> · Em trânsito <b>'+this.money(r.transit)+'</b></div>')+
@@ -192,7 +193,7 @@ const Operacao = {
   },
   summary(r) {
     const rows=[['Receita bruta',r.bruto],['Receita líquida',r.liquido],['CMV medido',r.medido],['Consumo registrado fora da cobertura',r.consumo_registrado],['Estimativa adicional',r.estimativa],['CMV total',r.cmv],['Perdas registradas (já no CMV)',r.loss],['Taxas (já nos variáveis)',r.fees],['Entregadores (já nos variáveis)',r.deliveryCost],['Custos variáveis',r.variaveis],['Margem de contribuição',r.margem],['Fixos apropriados',r.fixos],['Resultado operacional',r.operacional],['Resultado final estimado',r.final],['Caixa esperado',r.drawer],['Caixa contado',r.contado],['Diferença',r.diff],['Fluxo de caixa do turno',r.flow],['Recebido (incl. em trânsito)',r.received],['Recebíveis',r.receber],['Obrigações em aberto',r.pagar]];
-    return Studio.compare(r)+this.panel('Composição do resultado','<p class="op-muted">Cobertura física: '+r.coverage.count+' de '+r.coverage.total+' itens. '+(r.complete?'Contagem de abertura e final disponíveis.':'CMV integral ainda não medido.')+'</p><dl class="op-ledger">'+rows.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+this.money(v)+'</dd></div>').join('')+'</dl><details><summary>Registros de consumo</summary>'+this.table(r.sources,[['nome','Item'],['tipo','Tipo'],['valor','Valor','money']])+'</details><details><summary>Registros financeiros</summary><h4>Vendas</h4>'+this.table(Object.entries(r.composition.vendas).map(([canal,v])=>({canal,...v})),[['canal','Canal'],['status','Estado'],['fonte','Fonte'],['bruto','Bruto','money'],['taxa','Taxa','money']])+'<h4>Despesas</h4>'+this.table(r.composition.despesas,[['nome','Descrição'],['valor','Valor','money']])+'<h4>Entregadores</h4>'+this.table(r.composition.entregas,[['nome','Nome'],['valor','Valor','money']])+'</details>');
+    return Equipe.costs(r)+Equipe.summary(r)+Studio.compare(r)+this.panel('Composição do resultado','<p class="op-muted">Cobertura física: '+r.coverage.count+' de '+r.coverage.total+' itens. '+(r.complete?'Contagem de abertura e final disponíveis.':'CMV integral ainda não medido.')+'</p><dl class="op-ledger">'+rows.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+this.money(v)+'</dd></div>').join('')+'</dl><details><summary>Registros de consumo</summary>'+this.table(r.sources,[['nome','Item'],['tipo','Tipo'],['valor','Valor','money']])+'</details><details><summary>Registros financeiros</summary><h4>Vendas</h4>'+this.table(Object.entries(r.composition.vendas).map(([canal,v])=>({canal,...v})),[['canal','Canal'],['status','Estado'],['fonte','Fonte'],['bruto','Bruto','money'],['taxa','Taxa','money']])+'<h4>Despesas</h4>'+this.table(r.composition.despesas,[['nome','Descrição'],['valor','Valor','money']])+'<h4>Entregadores</h4>'+this.table(r.composition.entregas,[['nome','Nome'],['valor','Valor','money']])+'</details>');
   },
   reports() {
     const {historico=[],turno:t,ator,auditoria=[]}=this.state;
@@ -222,13 +223,14 @@ const Operacao = {
     const percentage=(a,b)=>a!=null&&b>0?(a/b*100).toLocaleString('pt-BR',{maximumFractionDigits:2})+'%':'—';
     return '<div class="op-between"><span class="op-muted">'+entries.length+' fechamento(s) · '+aggregate.pending.length+' provisório(s)</span><label class="op-field"><span>Período</span><select id="op-report-period"><option value="1" '+(filter==='1'?'selected':'')+'>Hoje</option><option value="week" '+(filter==='week'?'selected':'')+'>Semana atual</option><option value="month" '+(filter==='month'?'selected':'')+'>Mês atual</option><option value="7" '+(filter==='7'?'selected':'')+'>7 dias</option><option value="30" '+(filter==='30'?'selected':'')+'>30 dias</option><option value="all" '+(filter==='all'?'selected':'')+'>Todo o histórico</option></select></label></div>'+
       (entries.length?this.metrics(aggregate)+'<div class="op-total">CMV sobre receita líquida <b>'+percentage(known('cmv'),total('liquido'))+'</b> · Margem de contribuição <b>'+percentage(known('margem'),total('liquido'))+'</b></div>':'')+
+      (entries.length&&entries.some(r=>r.custo_funcionar!==undefined)?'<div class="op-total">Custo para operar no período <b>'+this.money(known('custo_funcionar'))+'</b> · Equipe <b>'+this.money(known('teamCost'))+'</b></div><p class="op-muted">Soma dos turnos selecionados. Dados incompletos ou anteriores ao indicador deixam o total pendente. A equipe já integra o custo de operar.</p>':'')+
       '<div class="op-work">'+this.panel('Faturamento por canal',bars(channels))+this.panel('Custos e despesas por categoria',bars(costs))+'</div>'+this.panel('Perdas por item e motivo',bars(losses))+(filter!=='all'?this.panel('Comparação de períodos equivalentes',this.table([['bruto','Receita bruta'],['cmv','CMV'],['operacional','Resultado operacional']].map(([key,nome])=>({nome,atual:entries.length?known(key):null,anterior:prev(key)})),[['nome','Indicador'],['atual','Período atual','money'],['anterior','Período anterior','money']]),'Fechamentos no período atual: '+entries.length+' · anterior de mesma duração: '+previous.length):'')+
       Conferencia.period(entries)+
       this.panel('Fechamentos publicados',this.table(entries,[['data','Data'],['nome','Turno'],['status','Situação'],['bruto','Receita','money'],['cmv','CMV','money'],['operacional','Resultado','money'],['diff','Diferença','money']]))+
       entries.map(h=>'<details class="op-panel"><summary>'+this.fmtDate(h.data)+' · '+this.escape(h.nome)+' · versão '+h.versao+'</summary>'+this.summary(h)+(h.revisoes||[]).map(r=>'<details><summary>Revisão anterior '+r.versao+' · '+this.escape(r.at)+'</summary>'+this.summary(r.resultado)+'</details>').join('')+'</details>').join('')+
       (t?.status==='publicado'&&ator.role==='gestor'?this.form('reopen',this.input('motivo','Motivo da reabertura','','required'),'Reabrir último turno'):'')+(ator.role==='gestor'?this.panel('Trilha operacional',this.table(auditoria.map(a=>({...a,at:new Date(a.at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})})),[['at','Data e hora'],['nome','Responsável'],['action','Ação'],['target','Referência']])):'');
   },
-  users() { return this.panel('Equipe',this.form('user','<div class="op-grid three">'+this.input('nome','Nome','','required')+this.select('role','Função',[['cozinha','Cozinha'],['fechador','Fechador']])+this.input('senha','Senha','','type="password" minlength="8" required autocomplete="new-password"')+'</div>','Criar acesso')+'<div id="op-users"></div>'); },
+  users() { return Equipe.page()+'<details id="team-accesses" class="op-panel"><summary>Acessos ao painel — opcional, somente se outra pessoa for usar o sistema</summary>'+this.panel('Acessos ao painel',this.form('user','<p class="op-muted">Este formulário cria login. O cadastro de funcionário ou motoboy acima não cria acesso ao sistema.</p><div class="op-grid three">'+this.input('nome','Nome','','required')+this.select('role','Função',[['cozinha','Cozinha'],['fechador','Fechador']])+this.input('senha','Senha','','type="password" minlength="8" required autocomplete="new-password"')+'</div>','Criar acesso')+'<div id="op-users"></div>')+'</details>'; },
   async loadUsers(){try{const u=await this.request('GET','/auth/usuarios');const box=document.getElementById('op-users');if(!box)return;box.innerHTML=u.map(x=>'<div class="op-list-row"><span>'+this.escape(x.nome)+' · '+this.escape(x.role)+'</span>'+(x.ativo?this.button('Desativar','disable:'+x.id,true):'<span>Desativado</span>')+'</div>').join('');}catch(e){UI.toast(e.message,'erro');}},
   read(form) {
     const result=Object.fromEntries(new FormData(form));for(const box of form.querySelectorAll('input[type=checkbox]'))result[box.name]=box.checked;return result;
@@ -262,6 +264,11 @@ const Operacao = {
     if(kind==='clear-calc'){Studio.product='';return this.render();}
     if(kind==='reload')return this.load();
     if(kind==='reset'){this.model=null;this.sheet=null;return this.render();}
+    if(kind==='person-edit'){Equipe.editId=id==='new'?null:id;this.render();document.querySelector('[data-form=person]')?.scrollIntoView({block:'start'});return;}
+    if(kind==='team-void'){
+      const [colecao,registro_id]=id.split('/'),motivo=prompt('Motivo da retificação do serviço');if(!motivo?.trim())return;
+      await this.request('POST','/operacao/turnos/'+t.id+'/retificar-financeiro',{colecao,registro_id,motivo});return this.load();
+    }
     if(kind==='model'){this.model=id==='new'?{}:this.state.modelos.find(m=>m.id===id);return this.render();}
     if(kind==='sheet'){this.sheet=this.state.folhas.find(f=>f.id===id);return this.render();}
     if(kind==='add-row'){const list=document.getElementById('model-lines');list.insertAdjacentHTML('beforeend',this.modelRow({},list.children.length));Studio.units(list.lastElementChild);return;}
@@ -302,6 +309,15 @@ const Operacao = {
       body.linhas=[...form.querySelectorAll('.op-model-row')].map(row=>Object.fromEntries([...row.querySelectorAll('input,select')].map(e=>[e.name,e.value])));
       path='/operacao/modelos'+(this.model.id?'/'+this.model.id:'');method=this.model.id?'PUT':'POST';
     }else if(type==='open')path='/operacao/turnos';
+    else if(type==='person'){
+      const p=(this.state.pessoas||[]).find(p=>p.id===Equipe.editId);
+      path='/operacao/pessoas'+(p?'/'+p.id:'');method=p?'PUT':'POST';if(p)body.versao=p.versao;
+    }
+    else if(type==='team-service'){
+      const p=(this.state.pessoas||[]).find(p=>p.id===body.pessoa_id);
+      if(!p)throw Error('Selecione quem trabalhou.');
+      path=base+'/equipe';body.pessoa_versao=p.versao;
+    }
     else if(type==='user')path='/auth/usuarios';
     else if(type==='config')path='/operacao/config';
     else if(type==='channel'){path=base+'/vendas/'+encodeURIComponent(form.dataset.channel);method='PUT';for(const k of Object.keys(body))if(body[k]===''&&k!=='fonte')delete body[k];}
@@ -318,6 +334,7 @@ const Operacao = {
     else if(type==='reopen')path=base+'/reabrir';
     else return;
     await this.request(method,path,body);
+    if(type==='person')Equipe.editId=null;
     this.model=null;this.sheet=null;
     if(type==='close'){this.stale=true;return this.go('relatorios');}
     await this.load();UI.toast('Registro salvo.');

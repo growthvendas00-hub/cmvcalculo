@@ -1,0 +1,75 @@
+'use strict';
+for(const k of ['STUDIO_REDIS_URL','STUDIO_REDIS_TOKEN','STUDIO_SETUP_CODE','VERCEL_ENV','VERCEL','KV_REST_API_URL','KV_REST_API_TOKEN','UPSTASH_REDIS_REST_URL','UPSTASH_REDIS_REST_TOKEN'])delete process.env[k];
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
+const {chromium}=require(process.env.STUDIO_PLAYWRIGHT||'playwright');
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-equipe-browser-'));process.env.CMV_DATA_DIR=dir;
+const app=require('../src/server');
+const out=process.env.STUDIO_SCREENSHOTS||path.join(dir,'screenshots');
+(async()=>{let server,browser;try{
+  fs.mkdirSync(out,{recursive:true});server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
+  browser=await chromium.launch({headless:true,...(process.env.STUDIO_CHROME?{executablePath:process.env.STUDIO_CHROME}:{})});
+  const page=await browser.newPage({viewport:{width:1440,height:1000}});page.setDefaultTimeout(10000);
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const loc=s=>page.locator(s),done=async()=>{
+    await page.waitForFunction(()=>!Operacao.busy&&!document.querySelector('#ops-root[aria-busy]'));
+    assert.equal(await loc('.op-inline-error').count(),0,await loc('.op-inline-error').allTextContents());
+  };
+  const nav=async name=>{
+    await done();if(await loc('#menu-toggle').isVisible())await loc('#menu-toggle').click();
+    const screen={'Equipe':'usuarios','Hoje':'hoje','Fechamento':'fechar'}[name];
+    await loc('.tab[data-screen="'+screen+'"]').click();await done();
+  };
+  const form=async(type,fields)=>{
+    const f=loc('[data-form="'+type+'"]');
+    for(const [k,v]of Object.entries(fields)){
+      const el=f.locator('[name="'+k+'"]');
+      if(typeof v==='boolean')await el.setChecked(v);
+      else if(await el.evaluate(e=>e.tagName==='SELECT'))await el.selectOption(v);
+      else await el.fill(v);
+    }
+    await f.locator('button[type=submit]').click();await done();
+  };
+  const snap=async name=>page.screenshot({path:path.join(out,name+'.png'),fullPage:true});
+  await page.goto('http://127.0.0.1:'+server.address().port);
+  await loc('#setup-senha').fill('equipe-teste-local');await loc('#setup-senha2').fill('equipe-teste-local');await loc('#gate-setup button').click();
+  await page.getByRole('heading',{name:'Abrir turno',exact:true}).waitFor();
+  await nav('Equipe');assert.equal(await loc('#ops-root input[type=password]:visible').count(),0);
+  assert.equal(await loc('[data-form=person] [name=por_km]').isVisible(),false);
+  await form('person',{nome:'Ana diária',tipo:'funcionario',funcao:'Chapa',diaria:'100'});
+  await form('person',{nome:'Moto 1',tipo:'motoboy',funcao:'Entrega',diaria:'40',por_corrida:'2',por_km:'1,50'});
+  for(let n=2;n<=4;n++)await form('person',{nome:'Moto '+n,tipo:'motoboy',diaria:String(n*10)});
+  assert.equal(await page.evaluate(async()=>(await API.get('/auth/usuarios')).length),0);
+  await nav('Hoje');await form('open',{data:'2026-12-24',nome:'Noite',fundo:'500'});
+  await nav('Equipe');
+  const people=await page.evaluate(()=>Operacao.state.pessoas.map(p=>({id:p.id,nome:p.nome})));
+  const ana=people.find(p=>p.nome==='Ana diária'),moto=people.find(p=>p.nome==='Moto 1');
+  let service=loc('[data-form=team-service]');
+  await service.locator('[name=pessoa_id]').selectOption(ana.id);await service.locator('[name=adicional]').fill('10');
+  await service.locator('[name=pessoa_id]').selectOption(moto.id);assert.equal(await service.locator('[name=adicional]').inputValue(),'');
+  await service.locator('[name=pessoa_id]').selectOption(ana.id);
+  assert.equal(await service.locator('[name=km]').isVisible(),false);
+  await form('team-service',{adicional:'10'});
+  await form('team-service',{pessoa_id:moto.id,corridas:'5',km:'10,5'});
+  for(const p of people.filter(p=>p.nome.startsWith('Moto ')&&p.id!==moto.id))await form('team-service',{pessoa_id:p.id});
+  assert.equal(await page.evaluate(()=>Operacao.state.resultado.teamRows.filter(r=>r.papel==='Motoboy').length),4);
+  assert.equal(await page.evaluate(()=>Operacao.state.resultado.teamCost),26575);
+  await snap('equipe-desktop');
+  const serviceId=await page.evaluate(()=>Operacao.state.resultado.teamRows.find(e=>e.nome==='Ana diária').id);
+  await loc('[data-action="payable:'+serviceId+'"]').click();await done();
+  await form('cash',{origem:'dinheiro',valor:'50'});
+  assert.equal(await page.evaluate(()=>Operacao.state.resultado.teamCost),26575);
+  assert.equal(await page.evaluate(()=>Operacao.state.resultado.teamRows.find(e=>e.nome==='Ana diária').saldo),6000);
+  await nav('Fechamento');
+  await form('review',{contado:'450',estimativa:'20',fixos:'10',despesas_conferidas:true,entregas_conferidas:true,equipe_conferida:true,despesa_financeira_confirmada:true});
+  assert.equal(await page.evaluate(()=>Operacao.state.resultado.custo_funcionar),29575);
+  await snap('equipe-fechamento-desktop');
+  await page.setViewportSize({width:390,height:844});await snap('equipe-fechamento-mobile');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await form('close',{provisorio:true,motivo:'Piloto com dados de teste'});
+  await page.getByRole('heading',{name:'Resultados e histórico'}).waitFor();
+  await loc('#op-report-period').selectOption('all');await done();
+  assert.match(await loc('#ops-root').innerText(),/Custo para operar no período/);
+  await nav('Equipe');assert.equal(await loc('#ops-root input[type=password]:visible').count(),0);
+  await snap('equipe-mobile');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  assert.deepEqual(errors,[]);console.log('Equipe: cadastro sem login, um funcionário e quatro motoboys, diária/entrega/km, troca sem dados cruzados, pagamento parcial, fechamento e histórico. Desktop e 390 px, sem erros ou overflow.');
+}finally{if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));fs.rmSync(dir,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exitCode=1;});

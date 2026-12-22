@@ -68,3 +68,9 @@ Adicionado score orientado por meta editável na ficha, prévia imediata, calcul
 
 33 testes de domínio/API aprovados. Dois roteiros de navegador em base descartável concluídos, percurso ampliado em 18 telas e duas larguras, 202 controles e 83 opções. Sem migração ou alteração de saldos reais. Leia [20-SCORE-CMV-E-AJUDA.md](20-SCORE-CMV-E-AJUDA.md) para fórmulas, decisões próprias, fonte, testes e reversão.
 
+## 21/12/2026 • Funcionários por diária e motoboys por diária, entrega e km
+
+Equipe agora prioriza pessoas sem senha ou login, conforme esclarecimento dos donos. Acessos ao painel ficaram recolhidos e opcionais. Cadastro de padrões e registro de trabalho no turno produzem custo individual, total, pago e saldo. Motoboy suporta parcelas combinadas, mínimo garantido e adicional. Fechamento mostra equipe e custo para operar. Pagamentos usam obrigações existentes, sem nova despesa. Versão, histórico, duplicidade e permissões verificados. Nenhuma pessoa real ou serviço fictício lançado em produção.
+
+35 testes Node aprovados. Roteiros anteriores de navegador concluídos, com 18 telas, duas larguras, 215 controles e 85 opções no percurso ampliado. Novo roteiro específico passou com um funcionário, quatro motoboys, pagamento parcial, fechamento e histórico em 1440 e 390 px. Todos em base descartável. Contrato, exemplos, alertas de dupla contagem com salários mensais e reversão em [21-EQUIPE-DIARIAS-E-ENTREGAS.md](21-EQUIPE-DIARIAS-E-ENTREGAS.md).
+

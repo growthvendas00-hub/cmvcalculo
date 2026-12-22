@@ -41,6 +41,8 @@ Custódia do entregador: uma venda em espécie de 50 recebida pelo motoboy cria 
 
 ## Decisões do primeiro ciclo local
 
+Extensão de equipe autorizada em 21/12/2026. Funcionários pagos por diária geram despesa variável do turno, motoboys conservam o serviço de entrega. Pagamento baixa a obrigação e não reconhece novo custo. KM, mínimo garantido e o demonstrativo de custo para operar estão especificados em [21-EQUIPE-DIARIAS-E-ENTREGAS.md](21-EQUIPE-DIARIAS-E-ENTREGAS.md). Valores históricos não são recalculados ao alterar um cadastro.
+
 - O valor total de estoque é mantido em centavos. A quantidade utiliza precisão de milésimos da unidade base. A baixa distribui o saldo de centavos proporcionalmente com aritmética inteira e zera o resíduo quando esgota a quantidade. Para dados legados sem valoração gravada, saldo × custo conhecido é a base inicial estimada e deve ser validada com o inventário de corte.
 - Recebimento adiciona exatamente o total da compra e constitui obrigação. O recebimento pago gera pagamento vinculado. A devolução reduz a obrigação e usa o custo do documento; se já paga, exige a conta do reembolso. Compras não entram nas despesas variáveis.
 - Uma entrega por prestador e turno pode ter diária, corridas, adicionais e dinheiro recebido do cliente. Transferência de custódia não adiciona receita. Retenção autorizada do entregador baixa uma obrigação e o dinheiro em trânsito uma vez.

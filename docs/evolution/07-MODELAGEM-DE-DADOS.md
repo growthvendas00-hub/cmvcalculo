@@ -20,6 +20,8 @@ Indexar por loja + dia/estado, item/local + instante e ID externo. Paginar hist�
 
 ## Correspondência do JSON em uso
 
+Extensão de 21/12/2026. `operacao.pessoas` guarda equipe operacional sem credenciais. Serviços referenciam pessoa e versão e conservam tarifas, quantidades e custo. A persistência reutiliza despesas e entregas do turno, com pagamentos vinculados aos seus IDs. [Contrato completo de equipe e diárias](21-EQUIPE-DIARIAS-E-ENTREGAS.md).
+
 O snapshot transacional contém data operacional em operacao.turnos, modelos versionados em operacao.modelos, instâncias congeladas em operacao.folhas, cadastros recorrentes em operacao.canais, categorias, entregadores e fixos_mensais, e trilhas em operacao.audit e auditoria_comandos. Cada turno mantém vendas por canal, despesas/obrigações, entregadores, caixa, liquidações, ajustes de taxa, retificações e fechamentos versionados.
 
 Cada folha conserva modelo e linhas, valores de rascunho por ID, estado, versão e publicacoes com valores, movimentos, autoria, instante e retificação. Movimento de estoque registra natureza, turno/folha, valor de estoque antes/depois e delta monetário em centavos. Ingrediente conserva custo de precificação legado e estoque_valor_centavos. A consulta gerencial usa snapshots publicados e a conciliação corrente separadamente.

@@ -1,0 +1,83 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const pay=require('../public/js/remuneracao');
+test('remuneração soma diária, entregas, km e adicional, com mínimo sem duplicidade',()=>{
+  assert.equal(pay.ler({diaria:'40',corridas:'5',por_corrida:'2',km:'10,5',por_km:'1,50'}).valor,6575);
+  const min=pay.ler({corridas:'4',por_corrida:'3',garantia:'30',adicional:'5'});
+  assert.equal(min.complemento,1800);assert.equal(min.valor,3500);
+  assert.equal(pay.ler({diaria:'100',garantia:'80'}).valor,10000);
+  assert.equal(pay.ler({km:'0,500',por_km:'0,01'}).valor_km,1);
+  assert.equal(pay.ler({km:'1,234',por_km:'1,50'}).valor_km,185);
+  for(const body of [{diaria:'-1'},{corridas:'1.5'},{km:'2.0001'},{por_km:'1.234'},{garantia:'abc'},{corridas:'9999999',por_corrida:'9999999'}])assert.throws(()=>pay.ler(body));
+});
+for(const k of ['STUDIO_REDIS_URL','STUDIO_REDIS_TOKEN','STUDIO_SETUP_CODE','VERCEL_ENV','VERCEL','KV_REST_API_URL','KV_REST_API_TOKEN','UPSTASH_REDIS_REST_URL','UPSTASH_REDIS_REST_TOKEN'])delete process.env[k];
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-equipe-'));process.env.CMV_DATA_DIR=dir;
+const app=require('../src/server');
+test('equipe sem login, quatro motoboys, custo uma vez, pagamento posterior e histórico preservado',async()=>{
+  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
+  const base='http://127.0.0.1:'+server.address().port+'/api';let cookie;
+  const api=async(method,route,body,key)=>{
+    const r=await fetch(base+route,{method,headers:{'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{}),...(key?{'Idempotency-Key':key}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+    if(r.headers.get('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];return {status:r.status,body:await r.json()};
+  };
+  const view=async()=>(await api('GET','/operacao/')).body;
+  const make=async(nome,tipo,diaria,rest={})=>{
+    const r=await api('POST','/operacao/pessoas',{nome,tipo,diaria,...rest});assert.equal(r.status,200,JSON.stringify(r.body));return r.body;
+  };
+  try{
+    assert.equal((await api('POST','/auth/setup',{senha:'teste-equipe-local'})).status,200);
+    const ana=await make('Ana','funcionario','100'),bia=await make('Bia','funcionario','80');
+    const m1=await make('Moto 1','motoboy','40',{por_corrida:'2',por_km:'1,50'}),m2=await make('Moto 2','motoboy','0',{por_corrida:'3',garantia:'30'}),m3=await make('Moto 3','motoboy','50',{por_km:'2'}),m4=await make('Moto 4','motoboy','40');
+    assert.equal((await api('GET','/auth/usuarios')).body.length,0,'Pessoas não criam usuários');
+    assert.equal((await api('POST','/operacao/pessoas',{nome:'  ANA ',tipo:'funcionario',diaria:'1'})).status,409);
+    const opened=await api('POST','/operacao/turnos',{data:'2026-12-22',nome:'Noite',fundo:'500'}),turn=opened.body.id,route='/operacao/turnos/'+turn;
+    const service=async(p,fields={},key)=>{
+      const money=k=>(p[k]/100).toFixed(2);
+      return api('POST',route+'/equipe',{pessoa_id:p.id,pessoa_versao:p.versao,diaria:money('diaria'),por_corrida:money('por_corrida'),por_km:money('por_km'),garantia:money('garantia'),...fields},key);
+    };
+    const a=await service(ana,{adicional:'10'},'diaria-ana-01');assert.equal(a.body.valor,11000);
+    assert.equal((await service(ana,{adicional:'10'},'diaria-ana-01')).body.id,a.body.id);
+    assert.equal((await service(ana)).status,409);
+    assert.equal((await service(bia)).status,200);
+    const d1=await service(m1,{corridas:'5',km:'10.5'});assert.equal(d1.body.valor,6575);
+    assert.equal((await service(m2,{corridas:'4'})).body.valor,3000);
+    assert.equal((await service(m3,{km:'8',adicional:'4'})).body.valor,7000);
+    assert.equal((await view()).resultado.teamRows.filter(e=>e.papel==='Motoboy').length,3);
+    assert.equal((await service(m4)).status,200);
+    assert.equal((await api('POST',route+'/entregas',{nome:'  MOTO 1 ',diaria:'1'})).status,409,'Via manual não duplica cadastro');
+    assert.equal((await api('POST',route+'/caixa',{tipo:'pagamento',origem:'dinheiro',referencia:a.body.id,valor:'50',motivo:'Adiantamento'})).status,200);
+    assert.equal((await api('POST',route+'/caixa',{tipo:'pagamento',origem:'dinheiro',referencia:a.body.id,valor:'100',motivo:'Excedente'})).status,400);
+    assert.equal((await api('POST',route+'/retificar-financeiro',{colecao:'despesas',registro_id:a.body.id,motivo:'Não pode apagar dívida paga'})).status,400);
+    for(const ch of ['iFood','Chef Mio'])await api('PUT',route+'/vendas/'+encodeURIComponent(ch),{status:'sem_movimento',fonte:'Conferido'});
+    await api('PUT',route+'/vendas/'+encodeURIComponent('Anota Aí'),{status:'confirmado',fonte:'Teste',exclusivo:true,zeros_confirmados:true,bruto:'1000',desconto:'30',tributo:'20',dinheiro:'970'});
+    await api('POST',route+'/despesas',{nome:'Operacional',categoria:'Outros',tipo:'operacional',valor:'5'});
+    await api('POST',route+'/despesas',{nome:'Financeira',categoria:'Outros',tipo:'financeira',valor:'2'});
+    let s=await view();assert.ok(s.resultado.pending.includes('Equipe e diárias não conferidas'));
+    await api('PUT',route+'/conferencia',{revisao:s.revisao,contado:'1420',estimativa:'10',fixos:'20',despesas_conferidas:true,entregas_conferidas:true,equipe_conferida:true,despesa_financeira_confirmada:true});
+    s=await view();const r=s.resultado;
+    assert.equal(r.staffCost,19000);assert.equal(r.deliveryCost,20575);assert.equal(r.teamCost,39575);assert.equal(r.variaveis,39575);
+    assert.equal(r.teamRows.length,6);assert.equal(r.teamRows.find(e=>e.id===a.body.id).pago,5000);
+    assert.equal(r.teamRows.find(e=>e.id===a.body.id).saldo,6000);
+    assert.equal(r.drawer,142000);assert.equal(r.custo_funcionar,45275);assert.equal(r.final,51725);
+    assert.equal(r.bruto-3000-r.custo_funcionar,r.final,'Identidade financeira sem dupla contagem');
+    const closed=await api('POST',route+'/fechar',{revisao:s.revisao,provisorio:true,motivo:'Piloto estimado'});assert.equal(closed.status,200);
+    const changed=await api('PUT','/operacao/pessoas/'+ana.id,{nome:'Ana',tipo:'funcionario',diaria:'200',versao:ana.versao});assert.equal(changed.status,200);
+    assert.equal((await view()).historico[0].resultado.teamCost,39575,'Reajuste não reescreve histórico');
+    assert.equal((await api('PUT','/operacao/pessoas/'+ana.id,{nome:'Ana',tipo:'funcionario',diaria:'5',versao:ana.versao})).status,409);
+    const next=await api('POST','/operacao/turnos',{data:'2026-12-23',nome:'Noite',fundo:'0'}),nextRoute='/operacao/turnos/'+next.body.id;
+    await api('POST',nextRoute+'/caixa',{tipo:'pagamento',origem:'pix',referencia:a.body.id,valor:'60',motivo:'Saldo anterior'});
+    s=await view();assert.equal(s.resultado.teamCost,0);assert.equal(s.resultado.variaveis,0);assert.equal(s.resultado.payables.find(e=>e.id===a.body.id).saldo,0);
+    assert.equal(s.historico[0].resultado.teamRows.find(e=>e.id===a.body.id).saldo,6000,'Fechamento conserva posição do dia');
+    assert.equal((await api('POST',nextRoute+'/equipe',{pessoa_id:ana.id,pessoa_versao:ana.versao,diaria:'100'})).status,409);
+    const exportado=(await api('GET','/backup/exportar')).body;
+    assert.equal(exportado.dados.operacao.pessoas.length,6);assert.ok(!exportado.dados.settings);
+    const backup=require('../src/core/backup');assert.equal(backup.validar(exportado).ok,true);
+    delete exportado.checksum;exportado.dados.operacao.pessoas[0].diaria=-1;assert.equal(backup.validar(exportado).ok,false);
+    await api('POST','/auth/usuarios',{nome:'Cozinha teste',role:'cozinha',senha:'cozinha-teste-123'});
+    await api('POST','/auth/login',{nome:'Cozinha teste',senha:'cozinha-teste-123'});
+    s=await view();assert.ok(!Object.hasOwn(s,'pessoas'));assert.ok(!Object.hasOwn(s,'resultado'));
+    assert.equal((await api('POST','/operacao/pessoas',{nome:'Proibido'})).status,403);
+    assert.equal((await api('POST',nextRoute+'/equipe',{pessoa_id:m1.id})).status,403);
+  }finally{await new Promise(r=>server.close(r));fs.rmSync(dir,{recursive:true,force:true});}
+});

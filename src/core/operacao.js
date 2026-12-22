@@ -5,6 +5,7 @@ const storage = require('./storage');
 const units = require('./units');
 const estoque = require('./estoque');
 const preparos = require('./preparos');
+const Remuneracao = require('../../public/js/remuneracao');
 const { error, current } = require('./transaction');
 const currentRevision = () => current().original._revision || 0;
 const normalizedKey = value => String(value??'').normalize('NFC').trim().replace(/\s+/g,' ').toLocaleLowerCase('pt-BR');
@@ -34,7 +35,7 @@ function quantity(value,name='Quantidade') {
   return Number(text);
 }
 function data() {
-  return {turnos:[],modelos:[],folhas:[],entregadores:[],canais:channels,categorias:categories, ...storage.lerOperacao()};
+  return {turnos:[],modelos:[],folhas:[],entregadores:[],pessoas:[],canais:channels,categorias:categories, ...storage.lerOperacao()};
 }
 function save(db, actor, action, target) {
   db.audit ||= [];
@@ -71,6 +72,7 @@ function open(body, actor) {
   check(!db.turnos.some(t=>t.status==='aberto'),'Finalize o turno aberto antes de abrir outro.',409);
   const previousTransit=db.turnos.reduce((sum,x)=>sum+Object.values(x.vendas).reduce((n,v)=>n+(v.status==='confirmado'?(v.entregador||0):0),0)+x.caixa.reduce((n,c)=>n+(c.tipo==='transferencia'&&c.destino==='entregador'?c.valor:0)-(c.origem==='entregador'?c.valor:0),0),0);
   const t={abertura_transito:previousTransit,id:randomUUID(),data:day,nome:name,status:'aberto',responsavel:actor.nome,aberto_em:iso(),fundo:money(body.fundo,'Fundo inicial'),vendas:{},despesas:[],entregas:[],caixa:[],liquidacoes:[],fechamentos:[],estimativa:null,fixos:fixedForDay(db,day),canais_esperados:[...db.canais],modelos_esperados:db.modelos.filter(m=>m.frequencia==='diaria').map(m=>({id:m.id,nome:m.nome,versao:m.versao})),ajustes_taxa:[],contado:null};
+  t.equipe_controle=true;t.equipe_conferida=false;
   db.turnos.push(t); save(db,actor,'abrir',t.id); return t;
 }
 function template(body,actor,id) {
@@ -344,18 +346,60 @@ function expense(body,actor,id) {
 }
 function driverFor(db,name){
   const normalized=label(name,'Entregador');
-  let driver=db.entregadores.find(d=>d.nome.toLowerCase()===normalized.toLowerCase());
+  let driver=db.entregadores.find(d=>normalizedKey(d.nome)===normalizedKey(normalized));
   if(!driver){driver={id:randomUUID(),nome:normalized};db.entregadores.push(driver);}
   return driver;
 }
+function payQuote(body){try{return Remuneracao.ler(body);}catch(e){fail(e.message,400);}}
+function person(body,actor,id){
+  allow(actor,['gestor']);const db=data(),old=id?db.pessoas.find(p=>p.id===id):null;
+  check(!id||old,'Pessoa não encontrada.',404);
+  if(old)check(body.versao===old.versao,'Cadastro alterado. Atualize antes de salvar.',409);
+  const nome=label(body.nome,'Nome'),tipo=body.tipo;
+  check(['funcionario','motoboy'].includes(tipo),'Selecione funcionário ou motoboy.');
+  check(!db.pessoas.some(p=>p.id!==id&&normalizedKey(p.nome)===normalizedKey(nome)),'Pessoa já cadastrada. Edite o cadastro existente.',409);
+  const rates=payQuote({...body,corridas:'0',km:'0',adicional:'0'});
+  check(tipo==='motoboy'||(rates.por_corrida===0&&rates.por_km===0&&rates.garantia===0),'Funcionário usa diária e adicional. Valores por entrega, km e garantia são de motoboy.');
+  if(old&&old.tipo!==tipo)check(!db.turnos.some(t=>t.despesas.some(e=>e.pessoa_id===old.id)||t.entregas.some(e=>e.pessoa_id===old.id||e.entregador_id===old.entregador_id)),'Pessoa possui histórico. Preserve o tipo do cadastro.',409);
+  const p={id:old?.id||randomUUID(),versao:(old?.versao||0)+1,nome,tipo,funcao:label(body.funcao||(tipo==='motoboy'?'Entrega':'Cozinha'),'Função'),ativo:body.ativo!==false,diaria:rates.diaria,por_corrida:rates.por_corrida,por_km:rates.por_km,garantia:rates.garantia,at:iso()};
+  if(tipo==='motoboy'){
+    const existing=old?.entregador_id?db.entregadores.find(d=>d.id===old.entregador_id):null;
+    const collision=db.entregadores.find(d=>normalizedKey(d.nome)===normalizedKey(nome)&&d.id!==existing?.id);
+    check(!existing||!collision,'Nome já pertence a outro entregador.',409);
+    const driver=existing||driverFor(db,nome);driver.nome=nome;p.entregador_id=driver.id;
+  }
+  if(old)db.pessoas=db.pessoas.map(x=>x.id===id?p:x);else db.pessoas.push(p);
+  save(db,actor,'cadastro_equipe',p.id);return p;
+}
+function addDelivery(db,t,body,actor,p){
+  const q=payQuote(body),driver=p?db.entregadores.find(d=>d.id===p.entregador_id):driverFor(db,body.nome);
+  check(driver,'Cadastro do entregador indisponível.');
+  check(!t.entregas.some(e=>e.entregador_id===driver.id||normalizedKey(e.nome)===normalizedKey(driver.nome)),'Entregador já registrado neste turno. Corrija o registro existente.',409);
+  // Também bloqueia cadastrar por nome um motoboy já escalado pelo cadastro.
+  const linked=p||db.pessoas.find(x=>x.entregador_id===driver.id);
+  const d={...q,id:randomUUID(),entregador_id:driver.id,pessoa_id:linked?.id,nome:driver.nome,funcao:p?.funcao||'Entrega',pessoa_versao:p?.versao,observacao:String(body.observacao||'').slice(0,300),custodia:money(body.custodia||'0'),actor:actor.id,at:iso(),vencimento:dueDate(body)};
+  check(d.valor>0||d.custodia>0,'Informe o custo do serviço ou o dinheiro em custódia.');
+  t.entregas.push(d);return d;
+}
+function teamService(body,actor,id){
+  allow(actor);const db=data(),t=opened(db,id),p=db.pessoas.find(p=>p.id===body.pessoa_id);
+  check(p?.ativo,'Selecione uma pessoa ativa.');
+  check(body.pessoa_versao===p.versao,'O combinado desta pessoa mudou. Atualize e confira os valores.',409);
+  check(!t.despesas.some(e=>e.pessoa_id===p.id)&&!t.entregas.some(e=>e.pessoa_id===p.id),'Pessoa já registrada neste turno.',409);
+  const q=payQuote(body);let result;
+  if(['diaria','por_corrida','por_km','garantia'].some(k=>q[k]!==p[k]))label(body.observacao,'Explique o combinado diferente do cadastro');
+  if(p.tipo==='motoboy')result=addDelivery(db,t,body,actor,p);
+  else{
+    check(q.corridas===0&&q.km_milesimos===0&&q.por_corrida===0&&q.por_km===0&&q.garantia===0,'Funcionário usa diária e adicional.');
+    check(q.valor>0,'Informe a diária ou adicional deste serviço.');
+    result={...q,id:randomUUID(),pessoa_id:p.id,pessoa_versao:p.versao,nome:p.nome,funcao:p.funcao,categoria:'Funcionários',tipo:'variavel',origem:'equipe',valor:q.valor,observacao:String(body.observacao||'').slice(0,300),actor:actor.id,at:iso(),vencimento:dueDate(body)};
+    t.despesas.push(result);
+  }
+  t.equipe_conferida=false;save(db,actor,'equipe_no_turno',result.id);return result;
+}
 function delivery(body,actor,id){
-  allow(actor);const db=data(),t=opened(db,id),corridas=quantity(body.corridas||'0');
-  check(Number.isInteger(corridas),'Informe corridas inteiras.');
-  const driver=driverFor(db,body.nome);check(!t.entregas.some(e=>e.entregador_id===driver.id||e.nome.toLowerCase()===driver.nome.toLowerCase()),'Entregador já registrado neste turno.');
-  const d={id:randomUUID(),entregador_id:driver.id,nome:driver.nome,custodia:money(body.custodia||'0'),corridas,diaria:money(body.diaria||'0'),por_corrida:money(body.por_corrida||'0'),adicional:money(body.adicional||'0'),actor:actor.id,at:iso()};
-  d.valor=d.diaria+d.por_corrida*corridas+d.adicional;check(Number.isSafeInteger(d.valor),'Valor excede o limite.');
-  d.vencimento=dueDate(body);
-  t.entregas.push(d);save(db,actor,'entrega',d.id);return d;
+  allow(actor);const db=data(),t=opened(db,id),d=addDelivery(db,t,body,actor);
+  t.equipe_conferida=false;save(db,actor,'entrega',d.id);return d;
 }
 function cash(body,actor,id) {
   allow(actor);const db=data(),t=opened(db,id);
@@ -422,6 +466,7 @@ function voidFinance(body,actor,id) {
   t.retificacoes_financeiras||=[];
   t.retificacoes_financeiras.push({id:randomUUID(),colecao:collection,original:structuredClone(entry),motivo:label(body.motivo),actor:actor.id,at:iso()});
   t[collection]=t[collection].filter(e=>e.id!==entry.id);
+  if(collection==='entregas'||entry.origem==='equipe')t.equipe_conferida=false;
   save(db,actor,'retificacao_financeira',entry.id);return {ok:true};
 }
 function review(body,actor,id){
@@ -431,7 +476,7 @@ function review(body,actor,id){
   t.contado=money(body.contado,'Caixa físico',true);t.justificativa=String(body.justificativa||'').slice(0,300);
   t.estimativa=money(body.estimativa,'Estimativa restante',true);
   t.fixos=money(body.fixos,'Fixos apropriados',true);t.despesa_financeira_confirmada=!!body.despesa_financeira_confirmada;
-  t.estoque_completo=!!body.estoque_completo;t.despesas_conferidas=!!body.despesas_conferidas;t.entregas_conferidas=!!body.entregas_conferidas;
+  t.estoque_completo=!!body.estoque_completo;t.despesas_conferidas=!!body.despesas_conferidas;t.entregas_conferidas=!!body.entregas_conferidas;t.equipe_conferida=body.equipe_conferida===true;
   save(db,actor,'conferencia',id);return t;
 }
 function calculate(t,db) {
@@ -486,6 +531,7 @@ function calculate(t,db) {
   if(t.fixos===null)pending.push('Custos fixos apropriados');
   if(!t.despesas_conferidas)pending.push('Despesas não conferidas');
   if(!t.entregas_conferidas)pending.push('Entregadores não conferidos');
+  if(t.equipe_controle&&db.pessoas?.length&&!t.equipe_conferida)pending.push('Equipe e diárias não conferidas');
   const operacional=margem===null||t.fixos===null?null:margem-t.fixos-expenseTotal('operacional');
   const final=operacional===null||!t.despesa_financeira_confirmada?null:operacional-expenseTotal('financeira');
   if(!t.despesa_financeira_confirmada)pending.push('Resultado final: despesas financeiras/tributos finais não confirmados');
@@ -535,7 +581,16 @@ function calculate(t,db) {
     return {turno_id:origin.id,data:origin.data,canal:name,meio,previsto,baixado,saldo:previsto-baixado};
   }))).filter(x=>x.previsto>0);
   const payables=db.turnos.flatMap(origin=>[...origin.despesas,...origin.entregas].map(e=>({id:e.id,data:origin.data,nome:e.nome,vencimento:e.vencimento||null,documento:e.documento,fornecedor:e.fornecedor,valor:e.valor,saldo:e.valor-(cashById.get(e.id)||[]).reduce((s,c)=>s+(c.tipo==='pagamento'?c.valor:c.tipo==='reembolso'?-c.valor:0),0)})));
-  return {mix:t.mix||null,bruto,liquido,cmv,medido:measured,consumo_registrado:known,estimativa:t.estimativa,coverage:{count:reliable.length,total:ingredients.length},complete,loss,fees,deliveryCost,variaveis,margem,fixos:t.fixos,operacional,final,drawer,contado:t.contado,diff,transit,flow,received,courierAccounts,receivables,payables,receber:receivables.reduce((s,r)=>s+r.saldo,0),pagar:payables.reduce((s,r)=>s+r.saldo,0),balance,pending:[...new Set(pending)],sources,composition:{vendas:t.vendas,despesas:t.despesas,entregas:t.entregas,caixa:t.caixa,liquidacoes:t.liquidacoes,ajustes_taxa:t.ajustes_taxa||[]}};
+  const teamRows=[...t.despesas.filter(e=>e.origem==='equipe').map(e=>({...e,papel:'Funcionário',colecao:'despesas'})),...t.entregas.map(e=>({...e,papel:'Motoboy',colecao:'entregas'}))].map(e=>{
+    const pago=(cashById.get(e.id)||[]).filter(c=>c.tipo==='pagamento').reduce((s,c)=>s+c.valor,0);
+    return {...e,pago,saldo:e.valor-pago};
+  });
+  const staffCost=t.despesas.filter(e=>e.origem==='equipe').reduce((s,e)=>s+e.valor,0);
+  const teamCost=staffCost+deliveryCost;
+  const custo_funcionar=cmv===null||t.fixos===null?null:cmv+variaveis+t.fixos+expenseTotal('operacional')+expenseTotal('financeira')+sum('tributo');
+  const repeated=db.turnos.filter(x=>x.id!==t.id&&x.data===t.data).flatMap(x=>[...x.despesas,...x.entregas]);
+  const teamWarnings=teamRows.filter(e=>e.diaria>0&&repeated.some(p=>p.diaria>0&&((e.pessoa_id&&p.pessoa_id===e.pessoa_id)||(e.entregador_id&&e.entregador_id===p.entregador_id)))).map(e=>'Conferir diária em mais de um turno nesta data: '+e.nome);
+  return {mix:t.mix||null,bruto,liquido,cmv,medido:measured,consumo_registrado:known,estimativa:t.estimativa,coverage:{count:reliable.length,total:ingredients.length},complete,loss,fees,deliveryCost,staffCost,teamCost,teamRows,teamWarnings,custo_funcionar,variaveis,margem,fixos:t.fixos,operacional,final,drawer,contado:t.contado,diff,transit,flow,received,courierAccounts,receivables,payables,receber:receivables.reduce((s,r)=>s+r.saldo,0),pagar:payables.reduce((s,r)=>s+r.saldo,0),balance,pending:[...new Set(pending)],sources,composition:{vendas:t.vendas,despesas:t.despesas,entregas:t.entregas,caixa:t.caixa,liquidacoes:t.liquidacoes,ajustes_taxa:t.ajustes_taxa||[]}};
 }
 // O razão completo permanece em cada turno de origem. Um novo fechamento
 // conserva contas em aberto e os títulos envolvidos no próprio expediente.
@@ -577,7 +632,7 @@ function overview(actor){
     ({id,nome,unidade_base,estoque_atual,embalagem,receita:!!receita,categoria,estoque_minimo,...(actor.role==='cozinha'?{}:{custo_base})}));
   if(actor.role==='cozinha')return {ingredientes,turno:t?{id:t.id,data:t.data,nome:t.nome,status:t.status}:null,modelos:db.modelos.filter(physicalOnly),folhas:db.folhas.filter(f=>f.turno_id===t?.id&&physicalOnly(f.modelo)),ator:actor};
   const fichas=actor.role==='gestor'?storage.listarFichas().map(({cmv_cache,...f})=>f):[];
-  return {ingredientes,fichas,fornecedores:storage.listarFornecedores(),estoque:actor.role==='gestor'?estoque.panorama():undefined,turno:t,fixos_mensais:db.fixos_mensais||{},entregadores:db.entregadores,modelos:db.modelos,folhas:db.folhas.filter(f=>f.turno_id===t?.id),canais:db.canais,categorias:db.categorias,resultado:t?(t.status==='publicado'?t.fechamentos.at(-1).resultado:calculate(t,db)):null,historico:results,auditoria:actor.role==='gestor'?(db.audit||[]).slice(-100).reverse():undefined,ator:actor};
+  return {ingredientes,fichas,pessoas:db.pessoas,fornecedores:storage.listarFornecedores(),estoque:actor.role==='gestor'?estoque.panorama():undefined,turno:t,fixos_mensais:db.fixos_mensais||{},entregadores:db.entregadores,modelos:db.modelos,folhas:db.folhas.filter(f=>f.turno_id===t?.id),canais:db.canais,categorias:db.categorias,resultado:t?(t.status==='publicado'?t.fechamentos.at(-1).resultado:calculate(t,db)):null,historico:results,auditoria:actor.role==='gestor'?(db.audit||[]).slice(-100).reverse():undefined,ator:actor};
 }
-module.exports={closingSnapshot,mix,inventory,voidFinance,receive,returnPurchase,stockException,cancelSheet,open,template,generate,draft,publishSheet,rectifySheet,config,channel,expense,delivery,cash,settle,review,close,reopen,overview,money,quantity,calculate};
+module.exports={person,teamService,closingSnapshot,mix,inventory,voidFinance,receive,returnPurchase,stockException,cancelSheet,open,template,generate,draft,publishSheet,rectifySheet,config,channel,expense,delivery,cash,settle,review,close,reopen,overview,money,quantity,calculate};
 
